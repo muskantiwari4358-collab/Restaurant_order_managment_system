@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Order • Customer</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="brand"><span class="dot"></span><h1>FoodDash</h1></div>
+      <div class="badge">Customer</div>
+    </div>
+
+    <div class="page">
+      <!-- LEFT: Menu -->
+      <div class="card section">
+        <h2>Menu</h2>
+        <div class="categories" id="cats"></div>
+        <div class="menu" id="menu"></div>
+      </div>
+
+      <!-- RIGHT: Cart -->
+      <div class="card section">
+        <h2>Your Cart</h2>
+        <div class="cart" id="cart"></div>
+
+        <div class="row">
+          <input id="table" class="input" placeholder="Table # (e.g. 1)" value="1" />
+        </div>
+
+        <div class="row">
+          <select id="payment" class="input">
+            <option value="COD">Cash on Delivery</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+          </select>
+        </div>
+
+        <div class="total">
+          <span>Total</span>
+          <span id="total">₹0</span>
+        </div>
+
+        <button id="place" class="primary">Place Order</button>
+      </div>
+    </div>
+
+    <div style="margin-top:16px" class="card section">
+      <h2>Order Activity</h2>
+      <div id="activity"></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io(); // v4 client attaches to same origin /socket.io path by default :contentReference[oaicite:3]{index=3}
+
+    const catsEl = document.getElementById('cats');
+    const menuEl = document.getElementById('menu');
+    const cartEl = document.getElementById('cart');
+    const totalEl = document.getElementById('total');
+    const tableEl = document.getElementById('table');
+    const payEl = document.getElementById('payment');
+    const placeBtn = document.getElementById('place');
+    const activityEl = document.getElementById('activity');
+
+    let MENU = [];
+    let FILTER = 'All';
+    let CART = []; // {id,name,price,qty}
+
+    function rs(n){ return '₹' + n; }
+    function calcTotal(){ return CART.reduce((s,i)=> s + i.price * i.qty, 0); }
+    function renderTotal(){ totalEl.textContent = rs(calcTotal()); }
+
+    function renderCart(){
+      cartEl.innerHTML = '';
+      if(!CART.length){
+        cartEl.innerHTML = '<div class="badge">Cart is empty</div>';
+        renderTotal();
+        return;
+      }
+      CART.forEach(item=>{
+        const row = document.createElement('div'); row.className='row';
+        row.innerHTML = `
+          <div>
+            <div><strong>${item.name}</strong></div>
+            <div class="price">${rs(item.price)}</div>
+          </div>
+          <div class="qty">
+            <button aria-label="decrease">-</button>
+            <span>${item.qty}</span>
+            <button aria-label="increase">+</button>
+          </div>`;
+        const [minus, plus] = row.querySelectorAll('button');
+        minus.onclick = ()=>{ item.qty = Math.max(0, item.qty-1); if(item.qty===0) CART=CART.filter(x=>x.id!==item.id); renderCart(); };
+        plus.onclick  = ()=>{ item.qty++; renderCart(); };
+        cartEl.appendChild(row);
+      });
+      renderTotal();
+    }
+
+    function categoriesFromMenu(menu){
+      const set = new Set(menu.map(m=>m.category)); return ['All', ...set];
+    }
+
+    function renderCategories(){
+      catsEl.innerHTML = '';
+      categoriesFromMenu(MENU).forEach(cat=>{
+        const chip = document.createElement('div');
+        chip.className = 'chip' + (FILTER===cat ? ' active' : '');
+        chip.textContent = cat;
+        chip.onclick = ()=>{ FILTER = cat; renderMenu(); renderCategories(); };
+        catsEl.appendChild(chip);
+      });
+    }
+
+    function renderMenu(){
+      const list = (FILTER==='All') ? MENU : MENU.filter(m=>m.category===FILTER);
+      menuEl.innerHTML = '';
+      list.forEach(m=>{
+        const card = document.createElement('div'); card.className='item';
+        card.innerHTML = `
+          <div class="name">${m.name}</div>
+          <div class="row">
+            <div class="price">${rs(m.price)}</div>
+            <div class="badge">${m.category}</div>
+          </div>
+          <button>Add</button>
+        `;
+        card.querySelector('button').onclick = ()=>{
+          const exist = CART.find(i=>i.id===m.id);
+          if(exist) exist.qty++;
+          else CART.push({ id:m.id, name:m.name, price:m.price, qty:1 });
+          renderCart();
+        };
+        menuEl.appendChild(card);
+      });
+    }
+
+    async function loadMenu(){
+      const res = await fetch('/api/menu'); // served by server.js
+      MENU = await res.json();
+      renderCategories();
+      renderMenu();
+      renderCart();
+    }
+
+    placeBtn.onclick = async ()=>{
+      if(!CART.length){ alert('Cart is empty'); return; }
+      const table = (tableEl.value||'').trim();
+      if(!table){ alert('Enter table #'); return; }
+      const total = calcTotal();
+      const payload = { table, items: CART, total, payment: payEl.value };
+      const res = await fetch('/api/order', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if(data.ok){
+        activityEl.insertAdjacentHTML('afterbegin', `<div class="order"><div><strong>${data.id}</strong> • placed</div><div class="status">Total ${rs(total)} | ${payEl.value}</div></div>`);
+        CART = []; renderCart();
+        alert('Order placed: ' + data.id);
+      } else alert('Failed to place order');
+    };
+
+    // Real-time status updates back to customer (optional nice touch)
+    socket.on('order:status', (u)=>{
+      activityEl.insertAdjacentHTML('afterbegin', `<div class="order"><div><strong>${u.id}</strong> • ${u.status.toLowerCase()}</div></div>`);
+    });
+
+    loadMenu();
+  </script>
+</body>
+</html>
