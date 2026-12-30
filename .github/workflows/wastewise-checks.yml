@@ -1,0 +1,51 @@
+name: WasteWise checks
+on:
+  push:
+    branches: [wastewise-dev]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run SQLite, interface and HTTP tests
+        run: |
+          node -e "require('express'); require('socket.io')"
+          node --test
+      - name: Prepare temporary Chromium environment
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install chromium
+      - name: Verify the four screens and live order updates
+        id: browser
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node browser-check.cjs
+      - name: Save screenshots of synthetic orders for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: wastewise-screens
+          path: ${{ steps.browser.outputs.shots }}
+          retention-days: 3
+          if-no-files-found: error
+      - name: Build and check an isolated local container
+        run: |
+          docker build -t wastewise:check .
+          docker run -d --network none --name ww-test wastewise:check
+          trap 'docker rm -fv ww-test' EXIT
+          for attempt in {1..15}; do
+            if docker exec ww-test node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              echo 'Container health check passed'
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs ww-test
+          exit 1
