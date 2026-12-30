@@ -6,6 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const { access, filename, issue, digest } = require('./staff');
 const {inventory}=require('./inventory');
+const {forecast,example}=require('./forecast');
 const MENU = [
   { id: 'p1', name: 'Margherita Pizza', price: 249, category: 'Pizza' },
   { id: 'p2', name: 'Veggie Supreme', price: 299, category: 'Pizza' },
@@ -91,7 +92,13 @@ function openStore(filename) {
     },
     snapshot: () => ({ menu:MENU, orders:history.all().map(unpack), waste:waste.all() }),
     forView(role,guest) {
-      if(role==='owner')return {role,...this.snapshot(),inventory:stock.overview()};
+      if(role==='owner'){
+        const snapshot={role,...this.snapshot(),inventory:stock.overview()};
+        const now=Date.now();
+        snapshot.plan=forecast(snapshot,now);
+        snapshot.examplePlan=example(MENU,snapshot.inventory.recipes,now);
+        return snapshot;
+      }
       if(role==='customer')return {role,menu:MENU,orders:mine.all(guest).map(unpack),waste:[]};
       check(role==='kitchen'||role==='waiter','Invalid station.',403);
       const orders=queue.all(role==='kitchen'?'PLACED':'PREPARED').map(unpack);

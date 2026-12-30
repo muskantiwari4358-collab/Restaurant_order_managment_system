@@ -20,6 +20,14 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .stockrow:last-child{border:none}.stockrow .tag{margin-top:5px}.stockSide{display:grid;gap:18px;min-width:0}
 .stockrow button{padding:9px 11px}.stockSide .row{flex-wrap:wrap}.stockSide .rank{margin-top:10px}
 @media(max-width:520px){.stockrow{grid-template-columns:1fr 1fr;gap:8px}.stockrow button{grid-column:span 2}.stockrow div:nth-child(2){text-align:right}}
+.planSwitch{flex-wrap:wrap;background:#eaf1e6;border-radius:14px;padding:12px 18px}
+.forecastRow{padding:16px 0;border-bottom:1px solid var(--line)}
+.forecastRow .line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:7px}
+.forecastRow:last-child{border:0}.servings{text-align:right;min-width:74px}
+.servings strong{display:block;font-size:24px;line-height:1.1}
+.miniTrend{display:flex;gap:4px;align-items:flex-end;height:34px}.miniTrend span{width:9px;background:#6ba88a;border-radius:4px 4px 1px 1px}
+.miniTrend span:last-child{background:#154f40}
+@media(max-width:520px){.miniTrend{gap:2px}.miniTrend span{width:5px}.servings{min-width:46px}.forecastRow .line{gap:6px}.stockSide .row{gap:5px}}
 </style></head><body>
 <header><div class="head"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#154f40"/><path d="M10 23Q4 11 10 9Q21 11 19 26Q27 29 31 12Q17 12 20 30" fill="#dbf4a0"/><path d="M9 17Q10 31 21 31Q30 31 32 19" fill="none" stroke="#dbf4a0" stroke-width="2.7" stroke-linecap="round"/></svg>WasteWise</div><nav aria-label="Workspaces"></nav><span class="demo">Connecting…</span></div></header>
 <main><p role="status">Loading orders…</p></main><footer><div id="session">Local workspace · Customer</div><button data-refresh>Refresh</button></footer>
@@ -47,7 +55,7 @@ let session=null,expiresTimer,displayedRole='customer';
 const roleName=i=>roles[i].toLowerCase();
 const authorized=()=>view===1 || (session?.role===roleName(view)&&session.expires>Date.now());
 function forget(){
- inventoryPage=false;editingStock=null;
+ inventoryPage=false;planMode='';editingStock=null;
  clearTimeout(expiresTimer);
  session=null;
  ++revision;
@@ -76,7 +84,7 @@ function applySnapshot(s){
      total:Number.isFinite(o.total)?o.total:sum(items),pay:o.payment==='COD'?'Cash':escapeText(o.payment)};
  });
  const waste=s.waste.map(w=>[index(w.dish),w.qty,escapeText(w.reason)]).filter(([i])=>i>=0);
- data={orders,waste,inventory:s.inventory};
+ data={orders,waste,inventory:s.inventory,plan:s.plan,examplePlan:s.examplePlan};
 }
 async function request(url,body,staff=view!==1){
  const headers={};
@@ -179,7 +187,55 @@ function openStock(id){
  $('#confirm').textContent='Save stock';$('dialog').showModal();
 }
 
+let planMode='';
+function prepPlan(){
+ const demo=planMode==='example',plan=demo?data.examplePlan:data.plan;
+ const date=new Date(plan.date+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'long',weekday:'long',timeZone:'UTC'});
+ const heading=title('Demand forecast',date+' · India time · Assuming the café opens',
+   '<button class="outline" data-overview>← Overview</button>');
+ const switcher='<div class="line gap planSwitch"><b>'+(demo?'Sample only · Simulated sales and waste':'Café records · Delivered orders')+
+   '</b><button class="outline" data-plan="'+(demo?'live':'example')+'">'+(demo?'Return to café data':'View sample forecast')+'</button></div>';
+ if(plan.reason){
+   const why={history:'Collect at least '+plan.required+' service days within the last 56 days. Today is still in progress.',
+     stale:'There are no delivered orders from the past seven complete days.',
+     weekday:'Record at least two service days matching tomorrow’s weekday.'};
+   return heading+switcher+'<section class="card gap"><h2>More sales history needed</h2><p class="sub">'+why[plan.reason]+'</p>'+
+     '<div class="bar"><div style="width:'+Math.min(100,100*plan.days/plan.required)+'%"></div></div><p class="gap">'+plan.days+
+     ' service days recorded</p><p class="sub">Try the sample forecast to explore the planner without changing your records.</p></section>';
+ }
+ const names=Object.fromEntries(catalog.map((m,i)=>[m.id,menu[i][0]]));
+ const goods=Object.fromEntries(data.inventory.items.map(i=>[i.id,i]));
+ const ready=plan.rows.filter(x=>x.portions!==null);
+ const total=ready.reduce((n,x)=>n+x.portions,0);
+ const dishes=plan.rows.map(r=>{
+   if(r.portions===null)return '<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">Sold on '+r.soldDays+' days. At least three are needed.</p></div>';
+   const high=Math.max(1,...r.recent.map(p=>p.qty));
+   const bars=r.recent.map(p=>'<span title="'+p.date+' · '+p.qty+' portions" style="height:'+Math.max(2,32*p.qty/high)+'px"></span>').join('');
+   const history=r.recent.map(p=>p.qty).join(', ');
+   return '<div class="forecastRow"><div class="line"><div><h3>'+names[r.id]+'</h3><small>'+
+     (r.method==='ridge'?'Weekday regression':'7-day average')+'</small></div>'+
+     '<div class="miniTrend" role="img" aria-label="Last seven service days, oldest first: '+history+'">'+bars+'</div>'+
+     '<div class="servings"><strong>'+r.portions+'</strong><small>portions</small></div></div>'+
+     '<small>Average error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small></div>';
+ }).join('');
+ const advice=plan.rows.filter(r=>r.over>0).map(r=>'<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">'+r.over+
+   ' extra portions logged in the past week. '+(r.hold?'Start with '+(r.portions-r.hold)+' and make the remaining '+r.hold+' as orders arrive.':'Review batch sizes before prepping more.')+'</p></div>').join('');
+ const stock=plan.needs.map(n=>{
+   const item=goods[n.id];
+   const message=n.short===null?'Check count':n.short?'Short '+stockNumber(n.short)+' '+item.unit:'Covered';
+   return '<div class="row"><div>'+escapeText(item.name)+'<br><small>'+stockNumber(n.required)+' '+item.unit+' needed</small></div><span class="tag '+(n.short===0?'s1':'')+'">'+message+'</span></div>';
+ }).join('');
+ return heading+switcher+'<div class="split gap"><section class="card"><h2>'+(ready.length?total+' portions across '+ready.length+' dishes':'More dish history needed')+'</h2>'+
+   '<p class="sub">Based on '+plan.days+' service days. Bars show the last seven, oldest first. Errors compare past estimates with actual sales on those days. Lower is better.</p>'+
+   dishes+'<p class="sub">Sales can understate demand when an item sells out. Use these estimates as a starting point.</p></section>'+
+   '<aside class="stockSide"><section class="card green"><h2>Batch suggestions</h2>'+(advice||'<p class="sub">No overproduction logged in the past week.</p>')+
+   '</section><section class="card"><h2>Ingredient check</h2>'+(demo?'<p class="sub">The sample never uses your café’s stock. Return to café data to compare recipe quantities with inventory.</p>':
+   '<p class="sub">Estimated needs for forecasted dishes against stock now. Check today’s pending orders separately.</p>'+stock+
+   '<button class="outline wide gap" data-inventory>Review inventory</button>')+'</section></aside></div>';
+}
+
 function dashboard(){
+ if(planMode)return prepPlan();
  if(inventoryPage)return stockPage();
  const low=data.inventory.items.filter(lowStock).length;
 
@@ -188,7 +244,7 @@ function dashboard(){
  done.forEach(o=>o.items.forEach(([i,q])=>sold[i]+=q));
  const top=sold.map((q,i)=>[i,q]).sort((a,b)=>b[1]-a[1]).filter(x=>x[1]).slice(0,4);
  const stats=[['Delivered sales',amount(done.reduce((a,o)=>a+o.total,0)),done.length+' delivered orders',4],['Active orders',open.length,open.length-ready+' in the kitchen',2],['Ready to serve',ready,'Awaiting pickup',3],['Food discarded',w,w===1?'portion':'portions',6]];
- return title('Service overview','Indore café · All recorded orders','<div class="tools"><button class="outline" data-inventory>Inventory'+(low?' · '+low+' low':'')+'</button><button class="primary" data-log>'+icon(5)+'Log waste</button></div>')+
+ return title('Service overview','Indore café · All recorded orders','<div class="tools"><button class="outline" data-plan="live">Forecast</button><button class="outline" data-inventory>Inventory'+(low?' · '+low+' low':'')+'</button><button class="primary" data-log>'+icon(5)+'Log waste</button></div>')+
  '<div class="stats">'+stats.map(([l,n,h,k],i)=>'<div class="card stat '+(!i?'dark':'')+'"><div class="line">'+l+icon(k)+'</div><strong>'+n+'</strong><small>'+h+'</small>'+(!i?'<svg viewBox="0 0 120 90" fill="none" stroke="#c6ef9e" stroke-width="1.4"><path d="M39 94Q54 43 114 19M48 76Q26 20 114 19Q103 86 48 76M56 65L66 37M72 51L96 51M68 87Q96 65 128 72"/></svg>':'')+'</div>').join('')+'</div>'+
  '<div class="split"><section class="card"><div class="line"><h2>Order activity</h2>'+nav(2,'Kitchen')+'</div>'+(all.slice().reverse().map(row).join('')||empty('No orders yet.'))+'</section><aside class="side"><section class="card"><div class="line"><h2>Top dishes</h2><small>Served</small></div>'+(top.length?'':empty('Deliver a ticket to see top dishes.'))+top.map(([i,q])=>'<div class="rank"><div class="line">'+menu[i][0]+'<b>'+q+'</b></div><div class="bar"><div style="width:'+100*q/top[0][1]+'%"></div></div></div>').join('')+'</section><section class="card green"><div class="line"><h2>Waste log</h2>'+icon(6)+'</div>'+(w?'':empty('No waste logged.'))+data.waste.slice().reverse().map(([i,q,r])=>'<div class="row"><div>'+menu[i][0]+'<br><small>'+r+'</small></div><b>× '+q+'</b></div>').join('')+'</section></aside></div>';
 }
@@ -312,11 +368,15 @@ document.addEventListener('click',async e=>{
    finally{pending=false;await refresh()}
    return;
  }
+ if('plan'in d){
+   planMode=d.plan;inventoryPage=false;render();window.scrollTo(0,0);return;
+ }
  if('inventory'in d||'overview'in d){
+   planMode='';
    inventoryPage='inventory'in d;render();window.scrollTo(0,0);return;
  }
  if('stock'in d)return openStock(d.stock);
- if('view'in d){inventoryPage=false;if(view===0&&d.view==='0'&&loaded){render();return}return navigate(+d.view)}
+ if('view'in d){planMode='';inventoryPage=false;if(view===0&&d.view==='0'&&loaded){render();return}return navigate(+d.view)}
  else if('log'in d)return modal();
  else if('close'in d)return $('dialog').close();
  else if('bag'in d)return $('.cart').scrollIntoView({behavior:'smooth'});

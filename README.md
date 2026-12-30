@@ -43,6 +43,19 @@ The recipe guide uses **example quantities** for all seven dishes. Edit the reci
 
 The waste log counts discarded finished portions and never deducts ingredients a second time. For extra batches made outside the ticket system, record any untracked ingredient usage through a physical recount. Use **Discard raw ingredients** for spoilage before preparation.
 
+## Tomorrow’s demand forecast
+
+Open **Owner → Forecast**. Choose **View sample forecast** to explore 42 simulated service days without inserting any data or using real stock balances. Use **Return to café data** to switch back. The planner is read-only.
+
+### How estimates work
+
+- The server groups delivered quantities by order date in India time, excluding today. It looks back 56 calendar days. A day with at least one valid sale counts as a service day. Missing dishes on those days count as zero. Days without recorded sales are treated as unknown.
+- Estimates need 21 service days, at least two matching tomorrow’s weekday and sales within the last week. Each dish must have sales on three or more days. The estimates assume the café opens tomorrow.
+- **forecast.js** compares a seven-service-day moving average with ridge regression on weekday indicators. The regression shrinks weekday deviations toward the overall average using a penalty of two. It is implemented in JavaScript with no external model service.
+- For each of the latest seven service days, the historical check predicts that day using only earlier records through two days before it. This mirrors the gap between yesterday’s complete sales and tomorrow’s forecast. The method with lower mean absolute error in portions wins for each dish. Ties use the moving average. These are model selection scores, not an independent accuracy estimate.
+- Recent overproduction suggests holding back part of a batch for later preparation. The suggested holdback is one seventh of the past week's excess, rounded up and capped at a quarter of forecast portions, rounded down. This rule does not change predicted sales.
+- Recipe quantities are summed across forecasted dishes and compared with current inventory. Example recipes, unknown counts, pending orders, stockouts, promotions and staffing can affect the plan. Review quantities before buying ingredients. No order, waste entry or stock movement is created automatically.
+
 ## Access and privacy
 
 - Staff keys are shared by station. This local project does not identify individual employees. Running `node staff.js kitchen` again replaces the kitchen key and invalidates that station's prior sessions on their next request.
@@ -65,7 +78,7 @@ Use JSON for POST bodies. Staff requests include the session token as an Authori
 | POST | /api/login | Exchange a role and station key for a session |
 | POST | /api/logout | Revoke the supplied session |
 | GET | /api/menu | Read dish IDs, prices and categories |
-| GET | /api/service | Read the current guest or staff view |
+| GET | /api/service | Read the current guest or staff view. Only the owner receives inventory, plan and examplePlan |
 | POST | /api/order | Place a ticket for table 1–99 using menu IDs and quantities 1–99 |
 | POST | /api/order/:id/prepared | Kitchen marks a ticket prepared |
 | POST | /api/order/:id/delivered | Waiter records delivery |

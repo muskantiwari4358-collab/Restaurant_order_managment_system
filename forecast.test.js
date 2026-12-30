@@ -1,0 +1,93 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {forecast,example}=require('./forecast');
+const {openStore}=require('./server');
+
+const DAY=86400000;
+// 00:30 IST on 31 Dec 2026
+const now=Date.parse('2026-12-30T19:00:00Z');
+const order=(ts,qty,status='DELIVERED')=>({ts,status,items:[{id:'d3',qty}]});
+const sample=(length,qty=()=>10)=>({
+  menu:[{id:'d3'},{id:'p1'}],
+  orders:Array.from({length},(_,i)=>order(now-(i+1)*DAY,qty(i+1))),
+  waste:[],
+  inventory:{recipes:{d3:{milk:200,coffee:6}},items:[{id:'milk',balance:1250},{id:'coffee',balance:null}]}
+});
+
+test('India date boundary, sparse data, stale records and missing weekday',()=>{
+  const s=sample(20);
+  s.orders.push(order(now-30*60000,50),order(now-DAY*23,20,'PLACED'),order(now-DAY*24,5,'PREPARED'),order(now+DAY,20));
+  const plan=forecast(s,now);
+  assert.equal(plan.date,'2027-01-01');
+  assert.equal(plan.days,20);assert.equal(plan.reason,'history');
+  assert.equal(forecast(sample(35),now+DAY*8).reason,'stale');
+  const gaps=sample(35);
+  gaps.orders=gaps.orders.filter((_,i)=>(i+2)%7!==0);
+  assert.equal(forecast(gaps,now).reason,'weekday');
+});
+test('flat sales use the simple average, unknown stock stays unknown and sparse dishes get no estimate',()=>{
+  const s=sample(28);
+  s.waste.push({ts:now-DAY,dish:'d3',reason:'Overproduction',qty:12},
+    {ts:now-DAY,dish:'d3',reason:'Returned',qty:10},
+    {ts:now-DAY*8,dish:'d3',reason:'Overproduction',qty:9});
+  const {rows,needs}=forecast(s,now);
+  assert.equal(rows[0].method,'baseline');
+  assert.equal(rows[0].scores.baseline,0);
+  assert.equal(rows[0].portions,10);
+  assert.equal(rows[0].hold,2);
+  assert.equal(rows[0].over,12);
+  assert.equal(rows[1].portions,null);
+  assert.deepEqual(needs,[{id:'milk',required:2000,short:750},{id:'coffee',required:60,short:null}]);
+});
+test('repeated weekday peaks favour the weekday model; incomplete and future sales are excluded',()=>{
+  const s=sample(42,i=>i%7===6?30:5);
+  const plan=forecast(s,now);
+  assert.equal(plan.rows[0].method,'ridge');
+  assert.ok(plan.rows[0].scores.ridge<plan.rows[0].scores.baseline);
+  assert.equal(plan.rows[0].portions,25);
+  s.orders.push(order(now,99),order(now+DAY,99),order(now-DAY,99,'PREPARED'));
+  assert.deepEqual(forecast(s,now),plan);
+});
+test('validation never trains on the intervening day',()=>{
+  const s=sample(28,i=>i===2?80:10);
+  // Only the 80-portion day incurs error. That value is too recent to
+  // influence the following day during the rolling historical check.
+  assert.equal(forecast(s,now).rows[0].scores.baseline,10);
+});
+test('owner-only example is deterministic and leaves orders, waste and inventory unchanged',t=>{
+  const db=openStore(':memory:');t.after(()=>db.close());
+  const before=db.snapshot();
+  const owner=db.forView('owner');
+  assert.equal(owner.plan.reason,'history');
+  const demo=example(owner.menu,owner.inventory.recipes,now);
+  assert.equal(demo.rows.length,7);assert.equal(demo.needs.length,0);
+  assert.deepEqual(demo,example(owner.menu,owner.inventory.recipes,now));
+  for(const role of ['kitchen','waiter','customer']){
+    const view=db.forView(role,'guest');
+    assert.equal(view.plan,undefined);assert.equal(view.examplePlan,undefined);
+  }
+  assert.deepEqual(db.snapshot(),before);
+  assert.deepEqual(db.forView('owner').inventory.events,[]);
+});
+
+test('SQLite history feeds the real owner plan and stock check, independently of sample mode',t=>{
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const {DatabaseSync}=require('node:sqlite');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ww-plan-'));
+  const file=path.join(dir,'test.sqlite');
+  const db=openStore(file);
+  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true})});
+  db.adjust({id:'milk',kind:'count',version:0,minimum:500,qty:1000});
+  const seed=new DatabaseSync(file);
+  const insert=seed.prepare("INSERT INTO orders(id,ts,status,details) VALUES (?,?,'DELIVERED',?)");
+  const clock=Date.now();
+  for(let i=1;i<=28;i++)insert.run('test'+i,clock-i*DAY,JSON.stringify({items:[{id:'d3',qty:8}]}));
+  seed.close();
+  const {plan,examplePlan}=db.forView('owner');
+  assert.equal(plan.days,28);
+  assert.equal(plan.rows.find(x=>x.id==='d3').portions,8);
+  assert.deepEqual(plan.needs.find(x=>x.id==='milk'),{id:'milk',required:1600,short:600});
+  assert.deepEqual(examplePlan.needs,[]);
+  assert.equal(db.forView('owner').inventory.items.find(x=>x.id==='milk').balance,1000);
+});

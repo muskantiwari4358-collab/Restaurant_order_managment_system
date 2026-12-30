@@ -136,6 +136,16 @@ test('guest cart → kitchen → waiter → owner, waste entry and sign out',asy
   await station('3','waiter');assert.match(screen(),/Table 12/);
   await click({advance});assert.equal(db.active().length,0);
   await station('0','owner');assert.match(screen(),/₹368/);
+  await click({plan:'live'});
+  assert.match(screen(),/More sales history needed/);
+  await click({plan:'example'});
+  assert.match(screen(),/Simulated sales and waste/);
+  assert.match(screen(),/Batch suggestions/);
+  assert.match(screen(),/portions across 7 dishes/);
+  assert.equal(db.snapshot().orders.length,1);
+  await click({plan:'live'});
+  assert.doesNotMatch(screen(),/Simulated sales/);
+  await click({overview:''});
   await click({inventory:''});
   assert.match(screen(),/Ingredient stock/);
   assert.match(screen(),/Not counted/);
