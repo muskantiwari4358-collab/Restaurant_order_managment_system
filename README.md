@@ -1,56 +1,66 @@
 # WasteWise — Restaurant orders and food waste
 
-WasteWise connects four restaurant screens to a single SQLite database. A customer places an order, the kitchen marks it prepared and a waiter confirms delivery. The owner can see delivered sales, active tickets, top dishes and discarded portions by dish and reason.
+WasteWise connects customer ordering, kitchen prep, delivery and waste tracking. The owner can see delivered sales, open orders, top dishes and discarded portions. The same SQLite file holds orders, waste entries and staff key digests.
 
-## Run locally
+## First run
 
-Use Node.js 24 or later with npm. From the project folder on the wastewise-dev branch, run these commands.
+Use Node.js 24 or later with npm. From the project directory on the wastewise-dev branch, run the following commands.
 
 ```sh
 npm ci
 node --test
+node staff.js owner
+node staff.js kitchen
+node staff.js waiter
 npm start
 ```
 
-Open [the customer menu](http://127.0.0.1:3000/) in a browser. Use the top navigation or open each station in a separate tab.
+**Run the three staff commands only for setup or intentional key replacement.** Each prints a new random station key once. Keep it private and out of screenshots, chat, source files and Git. There are no default keys. To start the app again, run only `npm start`. If the database path is customized, use the same WASTEWISE_DB value for setup and startup.
 
-| Station | Local path | What to try |
+## Try an order
+
+Open each station in a separate tab. The app binds to 127.0.0.1 for local development.
+
+| Station | Access | Try this |
 | --- | --- | --- |
-| Customer | / | Add a Margherita Pizza and a Cold Coffee for table 12. The total should be ₹368. |
-| Kitchen | /kitchen.html | Find the ticket for table 12 and mark it prepared. |
-| Waiter | /waiter.html | Mark it delivered. |
-| Owner | /owner.html | Confirm delivered sales increased by ₹368. Log a spilled drink and refresh to check the waste entry. |
+| [Customer](http://127.0.0.1:3000/) | No key | Add a Margherita Pizza and a Cold Coffee for table 12. The total should be ₹368. |
+| [Kitchen](http://127.0.0.1:3000/kitchen.html) | Kitchen key | Mark the placed ticket prepared. |
+| [Waiter](http://127.0.0.1:3000/waiter.html) | Waiter key | Mark the prepared ticket delivered. |
+| [Owner](http://127.0.0.1:3000/owner.html) | Owner key | Confirm the sales increase, log a spilled drink and check the waste count. |
 
-The app binds to 127.0.0.1 for local development. All users can switch views. Use sample data while authentication and role permissions are pending. Payment selection records a preference only. No funds are transferred. Sales reflect delivered ticket totals across all stored orders, not verified payment receipts.
+The kitchen and waiter see only their own queue. The owner sees recorded orders and can log discarded portions. Only the kitchen and waiter can advance tickets. Selecting a payment method records a preference. No funds are transferred.
 
-## How it works
+## Access and privacy
 
-- **server.js** runs Express, Socket.IO and SQLite. Prices come from the server menu. A ticket moves from PLACED to PREPARED to DELIVERED.
-- **wastewise.html** serves all four views. Socket.IO events trigger a fresh snapshot. A manual refresh and periodic fallback cover lost connections. The browser remembers the latest 100 customer ticket IDs for convenience. Order and waste records live in SQLite.
-- **public/** and the screenshots below document the original interface. The current server uses the shared page in the project root.
+- Staff keys are shared by station. This local project does not identify individual employees. Running `node staff.js kitchen` again replaces the kitchen key and invalidates that station's prior sessions on their next request.
+- Staff sign-in lasts up to eight hours in the current tab. Sign out when finished. Reloading the page clears the tab's token. Restarting the server clears all staff sessions. Switching to the customer menu signs staff out. Ten failed attempts trigger a shared cooldown for the rest of the one-minute window.
+- Customer tickets belong to a browser cookie for 24 hours. Tabs in the same browser profile share that cookie. Use separate profiles for different guests. Older tickets created before guest tracking remain visible to authorized staff only.
+- Use sample data locally. Before public deployment add HTTPS, individual staff accounts, a shared-device policy and operational monitoring.
+
+## Implementation
+
+- **server.js** serves the shared interface through Express, validates the menu and totals, applies permissions and stores tickets in SQLite. Socket.IO sends a refresh signal without ticket data. The server filters each subsequent read.
+- **wastewise.html** implements the four views, sign-in form, cart and dashboard. **staff.js** issues random station keys and manages sessions. The public directory and screenshots below preserve the original interface.
+- **Storage** defaults to `~/wastewise.sqlite`. To use another file set `WASTEWISE_DB` to a writable local path outside the repository. Keep one server per database. Set `PORT` to change the port. Back up existing databases before an upgrade. The first run adds an optional guest identifier to existing orders.
 
 ## API
 
+Use JSON for POST bodies. Staff requests include the session token as an Authorization bearer header.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | /api/menu | Menu IDs, categories and rupee prices |
-| GET | /api/service | Menu, recorded orders and waste log |
-| POST | /api/order | Table 1–99, items with menu IDs and integer quantities 1–99, payment preference |
-| POST | /api/order/:id/prepared | Move a placed ticket to the waiter queue |
-| POST | /api/order/:id/delivered | Complete a prepared ticket |
-| POST | /api/waste | Dish ID, portion count 1–999 and discard reason |
+| POST | /api/login | Exchange a role and station key for a session |
+| POST | /api/logout | Revoke the supplied session |
+| GET | /api/menu | Read dish IDs, prices and categories |
+| GET | /api/service | Read the current guest or staff view |
+| POST | /api/order | Place a ticket for table 1–99 using menu IDs and quantities 1–99 |
+| POST | /api/order/:id/prepared | Kitchen marks a ticket prepared |
+| POST | /api/order/:id/delivered | Waiter records delivery |
+| POST | /api/waste | Owner logs a dish ID, quantity 1–999 and reason |
 
-## Tests and storage
+## Testing
 
-Run `node --test` after installing dependencies. Storage tests use disposable databases. The interface test simulates the DOM and transport with a real SQLite store. The HTTP test starts a temporary loopback server and skips when Express or Socket.IO is missing.
-
-SQLite saves orders and discarded portions in `~/wastewise.sqlite`. Set `WASTEWISE_DB` to a different writable path to isolate a trial run. Set `PORT` to change the default port. Run one server per database. Restart it with the same path to verify that pending tickets return and completed tickets remain in the owner's history.
-
-## Next steps
-
-- Add staff sign-in and enforce permissions on the server.
-- Track ingredients, prep quantities and cost per discarded portion.
-- Add date filters and paginated order history.
+Run `node --test` after installing dependencies. Tests use disposable databases. The interface suite runs the inline client and route handlers with simulated DOM and transport. The HTTP suite uses an ephemeral loopback port and skips when Express or Socket.IO is unavailable. The storage tests cover restarts, order migration and price calculations.
 
 ## Original interface screenshots
 

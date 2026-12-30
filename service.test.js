@@ -46,3 +46,18 @@ test('invalid orders and waste never reach storage',t=>{
   assert.throws(()=>db.log({dish:'d1',qty:1,reason:'Bogus'}),{status:400});
   assert.equal(db.snapshot().orders.length + db.snapshot().waste.length,0);
 });
+
+test('legacy tickets migrate without being claimed by a new guest', t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ww-migration-'));
+  const filename=path.join(dir,'old.sqlite');
+  const {DatabaseSync}=require('node:sqlite');
+  const old=new DatabaseSync(filename);
+  old.exec('CREATE TABLE orders (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, status TEXT NOT NULL, details TEXT NOT NULL)');
+  old.prepare('INSERT INTO orders VALUES (?,?,?,?)').run('legacy',1,'PLACED',JSON.stringify(ticket));
+  old.close();
+  const db=openStore(filename);
+  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true})});
+  assert.equal(db.forView('customer','unknown').orders.length,0);
+  assert.equal(db.forView('kitchen').orders[0].id,'legacy');
+  assert.equal(db.forView('owner').orders.length,1);
+});

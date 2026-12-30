@@ -1,10 +1,10 @@
 // WasteWise • Node 24+ • npm ci && npm start
-// The four views share a trusted local workspace. They are not access controls.
+// Run node staff.js <role> locally to issue each station key.
 'use strict';
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
-const { homedir } = require('node:os');
+const { access, filename, issue, digest } = require('./staff');
 const MENU = [
   { id: 'p1', name: 'Margherita Pizza', price: 249, category: 'Pizza' },
   { id: 'p2', name: 'Veggie Supreme', price: 299, category: 'Pizza' },
@@ -36,16 +36,24 @@ function openStore(filename) {
       qty INTEGER NOT NULL CHECK(qty BETWEEN 1 AND 999), reason TEXT NOT NULL
     );
   `);
-  const insert = db.prepare("INSERT INTO orders (id,ts,status,details) VALUES (?,?,'PLACED',?)");
+  // Existing orders have no guest claim and remain available to staff.
+  if (!db.prepare('PRAGMA table_info(orders)').all().some(c=>c.name==='guest')){
+    db.exec('ALTER TABLE orders ADD COLUMN guest TEXT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS orders_guest ON orders(guest,ts)');
+  const insert = db.prepare("INSERT INTO orders (id,ts,status,details,guest) VALUES (?,?,'PLACED',?,?)");
+  const mine = db.prepare('SELECT * FROM orders WHERE guest=? ORDER BY ts,rowid');
+  const queue = db.prepare('SELECT * FROM orders WHERE status=? ORDER BY ts,rowid');
   const advance = db.prepare('UPDATE orders SET status=? WHERE id=? AND status=?');
   const lookup = db.prepare('SELECT status FROM orders WHERE id=?');
   const discard = db.prepare('INSERT INTO waste(ts,dish,qty,reason) VALUES (?,?,?,?)');
   const history = db.prepare('SELECT * FROM orders ORDER BY ts,rowid');
   const waste = db.prepare('SELECT * FROM waste ORDER BY ts,id');
   const active = db.prepare("SELECT * FROM orders WHERE status!='DELIVERED' ORDER BY ts,rowid");
-  const unpack = ({details,...row}) => ({...JSON.parse(details),...row});
+  const unpack = ({details,guest,...row}) => ({...JSON.parse(details),...row});
   return {
-    place({table,items,payment='Cash'} = {}) {
+    auth: access(db),
+    place({table,items,payment='Cash'} = {}, guest=null) {
       check(['number','string'].includes(typeof table) && /^[1-9][0-9]?$/.test(String(table)), 'Use table 1–99.');
       check(payments.includes(payment), 'Choose a payment method.');
       check(Array.isArray(items) && items.length && items.length <= MENU.length, 'Check your cart.');
@@ -59,7 +67,7 @@ function openStore(filename) {
       const total = lines.reduce((v,i) => v+i.price*i.qty,0);
       const details = {table:String(table),items:lines,total,payment};
       const id = 'ORD'+randomUUID(), ts = Date.now();
-      insert.run(id,ts,JSON.stringify(details));
+      insert.run(id,ts,JSON.stringify(details),guest);
       return {id,ts,status:'PLACED',...details};
     },
     move(id,to) {
@@ -76,9 +84,77 @@ function openStore(filename) {
       discard.run(Date.now(),dish,qty,reason);
     },
     snapshot: () => ({ menu:MENU, orders:history.all().map(unpack), waste:waste.all() }),
+    forView(role,guest) {
+      if(role==='owner')return {role,...this.snapshot()};
+      if(role==='customer')return {role,menu:MENU,orders:mine.all(guest).map(unpack),waste:[]};
+      check(role==='kitchen'||role==='waiter','Invalid station.',403);
+      const orders=queue.all(role==='kitchen'?'PLACED':'PREPARED').map(unpack);
+      if(role==='kitchen')for(const o of orders)delete o.payment;
+      return {role,menu:MENU,orders,waste:[]};
+    },
     active: () => active.all().map(unpack),
     close: () => db.close()
   };
+}
+
+function installRoutes(app,store,io){
+  const auth=store.auth;
+  const token=req=>req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{32})$/)?.[1];
+  function requireRole(role){
+    return (req,res,next)=>{
+      const current=auth.roleOf(token(req));
+      check(current!=='customer','Sign in to continue.',401);
+      check(role===current,'This action belongs to another station.',403);
+      next();
+    };
+  }
+  function guest(req,res){
+    let id=req.get('Cookie')?.match(/(?:^|;\s*)ww_guest=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
+    if(!id){
+      id=issue();
+      res.cookie('ww_guest',id,{httpOnly:true,sameSite:'strict',path:'/api',maxAge:86400000});
+    }
+    return digest(id);
+  }
+  app.use('/api',(req,res,next)=>{
+    res.set('Cache-Control','no-store');
+    const origin=req.get('Origin');
+    check(!origin||origin==='http://'+req.get('Host'),'Use the local application.',403);
+    if(req.method==='POST')check(req.is('application/json'),'Expected JSON.',415);
+    next();
+  });
+  app.post('/api/login',(req,res)=>{
+    const {role,key}=req.body||{};
+    const session=auth.login(role,key);
+    auth.signOut(token(req));
+    res.json(session);
+  });
+  app.post('/api/logout',(req,res)=>{
+    auth.signOut(token(req));
+    res.json({ok:true});
+  });
+  app.get('/api/menu',(req,res)=>res.json(MENU));
+  app.get('/api/service',(req,res)=>{
+    const role=auth.roleOf(token(req));
+    res.json(store.forView(role,role==='customer'?guest(req,res):null));
+  });
+  app.post('/api/order',(req,res)=>{
+    const order=store.place(req.body||{},guest(req,res));
+    // Sockets only signal a refresh. Every read goes through the role check.
+    io.emit('service:changed');
+    res.json({ok:true,id:order.id,total:order.total});
+  });
+  for(const [status,role] of [['PREPARED','kitchen'],['DELIVERED','waiter']]){
+    app.post('/api/order/:id/'+status.toLowerCase(),requireRole(role),(req,res)=>{
+      if(store.move(req.params.id,status))io.emit('service:changed');
+      res.json({ok:true});
+    });
+  }
+  app.post('/api/waste',requireRole('owner'),(req,res)=>{
+    store.log(req.body||{});
+    io.emit('service:changed');
+    res.json({ok:true});
+  });
 }
 
 function start() {
@@ -87,31 +163,12 @@ function start() {
   const app = express();
   const server = require('node:http').createServer(app);
   const io = new Server(server);
-  const store = openStore(process.env.WASTEWISE_DB || path.join(homedir(),'wastewise.sqlite'));
+  const store = openStore(filename());
   app.use(express.json({limit:'32kb'}));
   app.get(['/', '/index.html', '/owner.html', '/kitchen.html', '/waiter.html'], (req,res)=>{
     res.sendFile(path.join(__dirname,'wastewise.html'));
   });
-  app.get('/api/menu', (req,res)=>res.json(MENU));
-  app.get('/api/service', (req,res)=>res.set('Cache-Control','no-store').json(store.snapshot()));
-  app.post('/api/order', (req,res)=>{
-    const order = store.place(req.body || {});
-    io.emit('order:new',order);
-    res.json({ok:true,id:order.id,total:order.total});
-  });
-  for (const status of ['PREPARED','DELIVERED']) {
-    app.post('/api/order/:id/'+status.toLowerCase(), (req,res)=>{
-      const {id} = req.params;
-      if (store.move(id,status)) io.emit('order:status',{id,status});
-      res.json({ok:true});
-    });
-  }
-  app.post('/api/waste', (req,res)=>{
-    store.log(req.body || {});
-    io.emit('waste:new');
-    res.json({ok:true});
-  });
-  io.on('connection', socket=>socket.emit('order:seed',store.active()));
+  installRoutes(app,store,io);
   app.use((err,req,res,next)=>{
     if(res.headersSent) return next(err);
     const status = err.status || 500;
@@ -119,10 +176,10 @@ function start() {
     res.status(status).json({ok:false,error: status>=500 ? 'Storage unavailable.' :
       err.type ? 'Check the request format.' : err.message});
   });
-  // Keep the unauthenticated development workspace on this machine.
+  // Keep the development workspace on this machine.
   const port = Number(process.env.PORT || 3000);
   server.listen(port,'127.0.0.1',()=>console.log('WasteWise: http://127.0.0.1:'+server.address().port));
   return {server,io,store};
 }
-module.exports = {openStore,start};
-if(require.main===module) start();
+module.exports = {openStore,start,installRoutes};
+if(require.main===module){process.umask(0o077);start()}

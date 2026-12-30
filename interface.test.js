@@ -1,64 +1,141 @@
-// Exercise the actual inline UI against SQLite without a browser or network.
-// DOM and transport are test doubles. Run with node --test on Node 24+.
+// Exercise the inline UI, server handlers and SQLite. Only DOM, network and
+// Express dispatch are simulated. http.test.js checks the actual HTTP stack.
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const {openStore}=require('./server');
+const {DatabaseSync}=require('node:sqlite');
+const {openStore,installRoutes}=require('./server');
+const {provision,access}=require('./staff');
 
-test('customer cart → kitchen → waiter → owner and discarded portions',async t=>{
+function fixture(t){
   const db=openStore(':memory:');
+  const control=new DatabaseSync(':memory:');
+  db.auth=access(control);
+  t.after(()=>{db.close();control.close()});
+  const keys=Object.fromEntries(['owner','kitchen','waiter'].map(r=>[r,provision(control,r)]));
+  const routes={},events=[];
+  const add=method=>(route,...handlers)=>routes[method+' '+route]=handlers;
+  const app={get:add('GET'),post:add('POST'),use:add('USE')};
+  installRoutes(app,db,{emit:(...args)=>events.push(args)});
+  function client(){
+    let cookie='';
+    return async (url,options={})=>{
+      const method=options.method||'GET';
+      const route=url.replace(/order\/[^/]+\//,'order/:id/');
+      const headers={Cookie:cookie,...options.headers};
+      const req={method,get:k=>headers[k],is:m=>headers['Content-Type']===m,
+        body:options.body&&JSON.parse(options.body),params:{id:url.split('/')[3]}};
+      let value;
+      const res={set(){},cookie(k,v,opts){assert.ok(opts.httpOnly);cookie=k+'='+v},json(v){value=v}};
+      const stack=[...routes['USE /api'],...routes[method+' '+route]];
+      const next=()=>stack.shift()(req,res,next);
+      try{next()}catch(e){
+        if(!e.status)throw e;
+        return {ok:false,status:e.status,json:async()=>({error:e.message})};
+      }
+      return {ok:true,status:200,json:async()=>value};
+    };
+  }
+  return {db,control,keys,client,events};
+}
+const post=(body,token)=>({method:'POST',headers:{'Content-Type':'application/json',
+  ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+const read=async (client,token)=>(await client('/api/service',{headers:token?{Authorization:'Bearer '+token}:{}})).json();
+
+test('independent customers, staff scope, key rotation, logout and notification privacy',async t=>{
+  const {client,keys,events,control}=fixture(t);
+  const first=client(),second=client();
+  const input={table:8,items:[{id:'b1',qty:1}]};
+  const {id}=await (await first('/api/order',post(input))).json();
+  await second('/api/order',post({...input,table:9}));
+  assert.deepEqual((await read(first)).orders.map(o=>o.id),[id]);
+  assert.equal((await read(second)).orders[0].table,'9');
+  assert.equal((await read(client())).orders.length,0);
+  const login=async(role,key)=>first('/api/login',post({role,key}));
+  assert.equal((await login('owner',keys.waiter)).status,401);
+  const staff={};
+  for(const role in keys)staff[role]=(await (await login(role,keys[role])).json()).token;
+  const path='/api/order/'+id;
+  assert.equal((await first(path+'/prepared',post({}))).status,401);
+  assert.equal((await first(path+'/prepared',post({},staff.waiter))).status,403);
+  assert.equal((await first('/api/waste',post({},staff.kitchen))).status,403);
+  assert.equal((await read(first,staff.waiter)).orders.length,0);
+  const kitchen=(await read(first,staff.kitchen)).orders;
+  assert.equal(kitchen.length,2);
+  assert.equal(kitchen[0].payment,undefined);
+  assert.equal(kitchen[0].guest,undefined);
+  await first(path+'/prepared',post({},staff.kitchen));
+  assert.equal((await read(first,staff.waiter)).orders.length,1);
+  assert.equal((await first(path+'/delivered',post({},staff.kitchen))).status,403);
+  await first(path+'/delivered',post({},staff.waiter));
+  await first('/api/waste',post({dish:'d3',qty:1,reason:'Returned'},staff.owner));
+  assert.equal((await read(first,staff.owner)).waste.length,1);
+  assert.equal((await read(first)).waste.length,0);
+  assert.equal((await read(first,staff.kitchen)).waste.length,0);
+  assert.equal(events.length,5);
+  for(const event of events)assert.deepEqual(event,['service:changed']);
+  await first('/api/logout',post({},staff.owner));
+  assert.equal((await read(first,staff.owner)).role,'customer');
+  provision(control,'kitchen');
+  assert.equal((await read(first,staff.kitchen)).role,'customer');
+});
+
+test('expiry and login cooldown',t=>{
+  const db=new DatabaseSync(':memory:');
   t.after(()=>db.close());
+  let now=0;
+  const auth=access(db,()=>now),key=provision(db,'owner');
+  const session=auth.login('owner',key);
+  now=session.expires;
+  assert.equal(auth.roleOf(session.token),'customer');
+  for(let i=0;i<10;i++)assert.throws(()=>auth.login('owner',''),{status:401});
+  assert.throws(()=>auth.login('owner',key),{status:429});
+  now+=60000;assert.equal(auth.login('owner',key).role,'owner');
+});
+
+test('guest cart → kitchen → waiter → owner, waste entry and sign out',async t=>{
+  const {db,keys,client}=fixture(t);
   const html=readFileSync(path.join(__dirname,'wastewise.html'),'utf8');
   const source=html.split('<script>')[1].split('</script>')[0];
-  const handlers={},fields={},events={},local=new Map();
+  const handlers={},fields={},events={};
   const field=id=>fields[id]??={showModal(){this.open=true},close(){this.open=false}};
-  async function fetch(url,options){
-    const body=options.body && JSON.parse(options.body);
-    let value;
-    if(url==='/api/service')value=db.snapshot();
-    else if(url==='/api/order')value=db.place(body);
-    else if(url==='/api/waste')db.log(body);
-    else {
-      const [,id,status]=url.match(/^\/api\/order\/([^/]+)\/(prepared|delivered)$/);
-      db.move(id,status.toUpperCase());
-    }
-    return {ok:true,json:async()=>value||{ok:true}};
-  }
   vm.runInNewContext(source,{
-    fetch,AbortSignal,location:{pathname:'/'},window:{scrollTo(){}},
-    localStorage:{getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v)},
-    document:{querySelector:field,addEventListener:(e,h)=>handlers[e]=h},
+    fetch:client(),AbortSignal,location:{pathname:'/'},window:{scrollTo(){},addEventListener(){}},
+    document:{querySelector:id=>id==='#signin'&&!field('main').innerHTML?.includes('id="signin"')?null:field(id),
+      addEventListener:(e,h)=>handlers[e]=h},
     io:()=>({on:(e,h)=>events[e]=h}),setTimeout(){},clearTimeout(){},setInterval(){}
   });
   const click=dataset=>handlers.click({target:{closest:()=>({dataset})}});
   const submit=id=>handlers.submit({preventDefault(){},target:{id}});
   const screen=()=>field('main').innerHTML;
+  const station=async(view,role)=>{
+    await click({view});assert.match(screen(),/Staff access/);
+    field('#accessKey').value=keys[role];await submit('signin');
+    assert.equal(field('#accessKey').value,'');
+  };
   await click({refresh:''});
   assert.match(screen(),/Our menu/);
-  click({more:'0'}); click({more:'6'});
-  click({view:'2'}); click({view:'1'});
+  await click({more:'0'});await click({more:'6'});
+  await click({view:'2'});await click({view:'1'});
   assert.match(screen(),/Place order · ₹368/);
   handlers.input({target:{id:'table',value:'12'}});
   await Promise.all([submit('checkout'),submit('checkout')]);
   assert.equal(db.active().length,1);
   const advance=db.active()[0].id;
   assert.match(screen(),/Your tickets/);
-  click({view:'2'});
+  await station('2','kitchen');
   assert.ok(screen().includes('data-advance="'+advance+'"'));
-  await click({advance});
-  assert.doesNotMatch(screen(),/Table 12/);
-  click({view:'3'});assert.match(screen(),/Table 12/);
-  await click({advance});
-  assert.equal(db.active().length,0);
-  click({view:'0'});assert.match(screen(),/₹368/);
-  click({log:''});
+  await click({advance});assert.doesNotMatch(screen(),/Table 12/);
+  await station('3','waiter');assert.match(screen(),/Table 12/);
+  await click({advance});assert.equal(db.active().length,0);
+  await station('0','owner');assert.match(screen(),/₹368/);
+  await click({log:''});
   field('#dish').value='6';field('#qty').value='2';field('#reason').value='Returned';
-  await submit('waste');
-  assert.equal(db.snapshot().waste[0].qty,2);
-  assert.match(screen(),/Returned/);
+  await submit('waste');assert.match(screen(),/Returned/);
   db.place({table:8,items:[{id:'p2',qty:1}]});
-  await events['order:new']();
-  assert.match(screen(),/T8</);
+  await events['service:changed']();assert.match(screen(),/T8</);
+  await click({logout:''});assert.match(screen(),/Staff access/);
+  assert.doesNotMatch(screen(),/Returned/);
 });
