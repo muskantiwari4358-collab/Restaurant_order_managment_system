@@ -1,18 +1,58 @@
-# WasteWise — Restaurant Order Management System
+# WasteWise — Restaurant orders and food waste
 
-A simple real-time restaurant order management system built with Node.js, Express, and Socket.IO. The project helps customers place orders and allows kitchen and waiter staff to track order status live from separate screens.
+WasteWise connects four restaurant screens to a single SQLite database. A customer places an order, the kitchen marks it prepared and a waiter confirms delivery. The owner can see delivered sales, active tickets, top dishes and discarded portions by dish and reason.
 
-## Overview
+## Run locally
 
-This system includes three interfaces:
+Use Node.js 24 or later with npm. From the project folder on the wastewise-dev branch, run these commands.
 
-- Customer panel to browse the menu and place orders
-- Kitchen panel to view incoming orders and mark them as prepared
-- Waiter panel to track prepared orders and mark them as delivered
+```sh
+npm ci
+node --test
+npm start
+```
 
-Orders are broadcast in real time using Socket.IO, so every role sees updates immediately.
+Open [the customer menu](http://127.0.0.1:3000/) in a browser. Use the top navigation or open each station in a separate tab.
 
-## Screenshots
+| Station | Local path | What to try |
+| --- | --- | --- |
+| Customer | / | Add a Margherita Pizza and a Cold Coffee for table 12. The total should be ₹368. |
+| Kitchen | /kitchen.html | Find the ticket for table 12 and mark it prepared. |
+| Waiter | /waiter.html | Mark it delivered. |
+| Owner | /owner.html | Confirm delivered sales increased by ₹368. Log a spilled drink and refresh to check the waste entry. |
+
+The app binds to 127.0.0.1 for local development. All users can switch views. Use sample data while authentication and role permissions are pending. Payment selection records a preference only. No funds are transferred. Sales reflect delivered ticket totals across all stored orders, not verified payment receipts.
+
+## How it works
+
+- **server.js** runs Express, Socket.IO and SQLite. Prices come from the server menu. A ticket moves from PLACED to PREPARED to DELIVERED.
+- **wastewise.html** serves all four views. Socket.IO events trigger a fresh snapshot. A manual refresh and periodic fallback cover lost connections. The browser remembers the latest 100 customer ticket IDs for convenience. Order and waste records live in SQLite.
+- **public/** and the screenshots below document the original interface. The current server uses the shared page in the project root.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /api/menu | Menu IDs, categories and rupee prices |
+| GET | /api/service | Menu, recorded orders and waste log |
+| POST | /api/order | Table 1–99, items with menu IDs and integer quantities 1–99, payment preference |
+| POST | /api/order/:id/prepared | Move a placed ticket to the waiter queue |
+| POST | /api/order/:id/delivered | Complete a prepared ticket |
+| POST | /api/waste | Dish ID, portion count 1–999 and discard reason |
+
+## Tests and storage
+
+Run `node --test` after installing dependencies. Storage tests use disposable databases. The interface test simulates the DOM and transport with a real SQLite store. The HTTP test starts a temporary loopback server and skips when Express or Socket.IO is missing.
+
+SQLite saves orders and discarded portions in `~/wastewise.sqlite`. Set `WASTEWISE_DB` to a different writable path to isolate a trial run. Set `PORT` to change the default port. Run one server per database. Restart it with the same path to verify that pending tickets return and completed tickets remain in the owner's history.
+
+## Next steps
+
+- Add staff sign-in and enforce permissions on the server.
+- Track ingredients, prep quantities and cost per discarded portion.
+- Add date filters and paginated order history.
+
+## Original interface screenshots
 
 ### Customer Panel
 
@@ -25,105 +65,6 @@ Orders are broadcast in real time using Socket.IO, so every role sees updates im
 ### Waiter Panel
 
 ![Waiter Panel](docs/screenshots/waiter.png)
-
-## Features
-
-- Real-time order updates
-- Category-based food menu
-- Add-to-cart functionality
-- Table number input
-- Payment method selection
-- Kitchen order tracking
-- Waiter delivery tracking
-- Clean and simple dashboard UI
-
-## Tech Stack
-
-- Node.js
-- Express.js
-- Socket.IO
-- HTML
-- CSS
-- JavaScript
-
-## Project Structure
-
-```text
-restaurant-order-system/
-├── docs/
-│   └── screenshots/
-│       ├── customer.png
-│       ├── kitchen.png
-│       └── waiter.png
-├── public/
-│   ├── index.html
-│   ├── kitchen.html
-│   ├── waiter.html
-│   └── style.css
-├── server.js
-├── package.json
-├── package-lock.json
-└── README.md
-```
-
-## Installation
-
-Use Node.js 24 or later with built-in `node:sqlite`. Check with `node -v` before installing.
-
-```bash
-npm install
-```
-
-## Run Locally
-
-```bash
-npm start
-```
-
-The server runs on:
-
-`http://localhost:3000`
-
-## Application Routes
-
-- Customer page: `http://localhost:3000/`
-- Kitchen page: `http://localhost:3000/kitchen.html`
-- Waiter page: `http://localhost:3000/waiter.html`
-
-## API Endpoints
-
-- `GET /api/menu` - fetch menu items
-- `POST /api/order` - place a new order
-- `POST /api/order/:id/prepared` - mark an order as prepared
-- `POST /api/order/:id/delivered` - mark an order as delivered
-
-## How It Works
-
-1. The customer selects food items and places an order.
-2. The server creates the order and sends it to all connected clients.
-3. The kitchen panel receives the order and updates it to `PREPARED`.
-4. The waiter panel sees the update and marks it as `DELIVERED`.
-
-## Order storage and restart check
-
-SQLite saves orders in ~/wastewise.sqlite, outside the public directory. Set WASTEWISE_DB to a writable file path to use a different database. Use persistent disk storage if hosting the app. Run one server per database.
-
-1. Start the server and place a sample order from the customer page.
-2. Stop and restart the server using the same database. Refresh the kitchen page and check that the ticket is still there.
-3. Mark it prepared, restart again and check the waiter page.
-4. Mark it delivered and refresh. Delivered tickets remain in SQLite but leave the active queue.
-
-The server returns 400 for missing table or empty items, 404 for unknown orders and 409 for invalid status transitions. Repeating the current status is safe.
-
-This is a local demo. Use sample data only. Staff authentication and server-side price verification are still needed before real restaurant use.
-
-## Future Improvements
-
-- Track ingredient use and discarded portions by dish
-- Add login for admin, kitchen, and waiter roles
-- Add order history and billing
-- Add validation and better error handling
-- Add mobile-friendly UI improvements
 
 ## Author
 
