@@ -58,6 +58,11 @@ test('independent customers, staff scope, key rotation, logout and notification 
   const staff={};
   for(const role in keys)staff[role]=(await (await login(role,keys[role])).json()).token;
   const path='/api/order/'+id;
+  for(const role of ['kitchen','waiter']){
+    assert.equal((await first('/api/inventory',post({},staff[role]))).status,403);
+    assert.equal((await read(first,staff[role])).inventory,undefined);
+  }
+  assert.equal((await first('/api/inventory',post({}))).status,401);
   assert.equal((await first(path+'/prepared',post({}))).status,401);
   assert.equal((await first(path+'/prepared',post({},staff.waiter))).status,403);
   assert.equal((await first('/api/waste',post({},staff.kitchen))).status,403);
@@ -131,6 +136,18 @@ test('guest cart → kitchen → waiter → owner, waste entry and sign out',asy
   await station('3','waiter');assert.match(screen(),/Table 12/);
   await click({advance});assert.equal(db.active().length,0);
   await station('0','owner');assert.match(screen(),/₹368/);
+  await click({inventory:''});
+  assert.match(screen(),/Ingredient stock/);
+  assert.match(screen(),/Not counted/);
+  await click({stock:'milk'});
+  field('#stockKind').value='count';
+  field('#stockQty').value='500';
+  field('#minimum').value='600';
+  await submit('stock');
+  assert.match(screen(),/500 ml/);
+  assert.match(screen(),/Low stock/);
+  await click({overview:''});
+  assert.match(screen(),/Inventory · 1 low/);
   await click({log:''});
   field('#dish').value='6';field('#qty').value='2';field('#reason').value='Returned';
   await submit('waste');assert.match(screen(),/Returned/);

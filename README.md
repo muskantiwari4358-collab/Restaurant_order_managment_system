@@ -30,6 +30,19 @@ Open each station in a separate tab. The app binds to 127.0.0.1 for local develo
 
 The kitchen and waiter see only their own queue. The owner sees recorded orders and can log discarded portions. Only the kitchen and waiter can advance tickets. Selecting a payment method records a preference. No funds are transferred.
 
+## Inventory walkthrough
+
+Sign in to **Owner → Inventory**. The ingredients start as **Not counted**. Choose **Count** to enter the physical quantity and reorder level in the displayed units. Use **Update** to receive supplies, discard raw ingredients or replace an estimate with a physical count.
+
+1. Count 1,000 ml of milk and set a reorder level of 600 ml.
+2. Place a customer order for two cold coffees. Stock stays at 1,000 ml until the kitchen marks the order prepared.
+3. Check Inventory again. At 200 ml per serving, 600 ml remains and a low-stock warning appears.
+4. Record a 500 ml delivery of milk using **Receive stock**. The balance rises to 1,100 ml.
+
+The recipe guide uses **example quantities** for all seven dishes. Edit the recipe definitions in inventory.js for a real menu. These changes affect future preparation only. No historical orders are deducted during the upgrade. Each preparation and its ingredient movements commit together. The owner sees the latest 30 movements, including usage before an opening count. A negative estimate flags a recount and does not block service.
+
+The waste log counts discarded finished portions and never deducts ingredients a second time. For extra batches made outside the ticket system, record any untracked ingredient usage through a physical recount. Use **Discard raw ingredients** for spoilage before preparation.
+
 ## Access and privacy
 
 - Staff keys are shared by station. This local project does not identify individual employees. Running `node staff.js kitchen` again replaces the kitchen key and invalidates that station's prior sessions on their next request.
@@ -56,6 +69,7 @@ Use JSON for POST bodies. Staff requests include the session token as an Authori
 | POST | /api/order | Place a ticket for table 1–99 using menu IDs and quantities 1–99 |
 | POST | /api/order/:id/prepared | Kitchen marks a ticket prepared |
 | POST | /api/order/:id/delivered | Waiter records delivery |
+| POST | /api/inventory | Owner updates an ingredient using id, kind (count, receive or discard), qty, minimum and current version. Stale entries return 409. |
 | POST | /api/waste | Owner logs a dish ID, quantity 1–999 and reason |
 
 ## Testing

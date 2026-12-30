@@ -16,6 +16,10 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .gate input{font-size:16px;margin:8px 0}.gate .primary{margin-top:16px}
 .gate .link{margin-top:12px}.gate [role=alert]{color:#9b3919;font-size:14px}
 #session{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stockrow{display:grid;grid-template-columns:1.4fr 1fr auto;gap:12px;align-items:center;padding:15px 0;border-bottom:1px solid var(--line)}
+.stockrow:last-child{border:none}.stockrow .tag{margin-top:5px}.stockSide{display:grid;gap:18px;min-width:0}
+.stockrow button{padding:9px 11px}.stockSide .row{flex-wrap:wrap}.stockSide .rank{margin-top:10px}
+@media(max-width:520px){.stockrow{grid-template-columns:1fr 1fr;gap:8px}.stockrow button{grid-column:span 2}.stockrow div:nth-child(2){text-align:right}}
 </style></head><body>
 <header><div class="head"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#154f40"/><path d="M10 23Q4 11 10 9Q21 11 19 26Q27 29 31 12Q17 12 20 30" fill="#dbf4a0"/><path d="M9 17Q10 31 21 31Q30 31 32 19" fill="none" stroke="#dbf4a0" stroke-width="2.7" stroke-linecap="round"/></svg>WasteWise</div><nav aria-label="Workspaces"></nav><span class="demo">Connecting…</span></div></header>
 <main><p role="status">Loading orders…</p></main><footer><div id="session">Local workspace · Customer</div><button data-refresh>Refresh</button></footer>
@@ -43,6 +47,7 @@ let session=null,expiresTimer,displayedRole='customer';
 const roleName=i=>roles[i].toLowerCase();
 const authorized=()=>view===1 || (session?.role===roleName(view)&&session.expires>Date.now());
 function forget(){
+ inventoryPage=false;editingStock=null;
  clearTimeout(expiresTimer);
  session=null;
  ++revision;
@@ -71,7 +76,7 @@ function applySnapshot(s){
      total:Number.isFinite(o.total)?o.total:sum(items),pay:o.payment==='COD'?'Cash':escapeText(o.payment)};
  });
  const waste=s.waste.map(w=>[index(w.dish),w.qty,escapeText(w.reason)]).filter(([i])=>i>=0);
- data={orders,waste};
+ data={orders,waste,inventory:s.inventory};
 }
 async function request(url,body,staff=view!==1){
  const headers={};
@@ -125,13 +130,65 @@ const title=(a,b,c='')=>'<div class="line title"><div><h1>'+a+'</h1><p class="su
 const empty=t=>'<p class="empty">'+t+'</p>';
 const list=o=>o.items.map(([i,q])=>q+' × '+menu[i][0]).join(' · ');
 const row=o=>'<div class="row ticket"><span class="tabnum"><b>T'+o.table+'</b></span><div><strong>#'+o.id+'</strong><br><small>'+list(o)+'</small></div><div>'+tag(o.state)+'</div><div class="price">'+amount(o.total)+'</div></div>';
+let inventoryPage=false, editingStock=null;
+const stockNumber=n=>n.toLocaleString('en-IN');
+const lowStock=i=>i.balance!==null&&i.balance<=i.minimum;
+function stockPage(){
+ const {items,events,recipes}=data.inventory;
+ const goods=Object.fromEntries(items.map(i=>[i.id,i]));
+ const low=items.filter(lowStock).length;
+ const notCounted=items.filter(i=>i.balance===null).length;
+ const row=i=>{
+   const state=i.balance===null?'Not counted':i.balance<0?'Recount':lowStock(i)?'Low stock':'In stock';
+   const balance=i.balance===null?'—':stockNumber(i.balance)+' '+i.unit;
+   return '<div class="stockrow"><div><b>'+escapeText(i.name)+'</b><br><small>Reorder at '+stockNumber(i.minimum)+' '+i.unit+'</small></div>'+
+     '<div><strong>'+balance+'</strong><br><span class="tag '+(state==='In stock'?'s1':i.balance===null?'s2':'')+'">'+state+'</span></div>'+
+     '<button class="outline" data-stock="'+i.id+'" aria-label="Update '+escapeText(i.name)+'">'+(i.balance===null?'Count':'Update')+'</button></div>';
+ };
+ const log=events.map(e=>{
+   const item=goods[e.ingredient];
+   const label={count:'Counted',receive:'Received',discard:'Discarded',prepared:'Prepared'}[e.kind];
+   const ref=e.ticket?' #'+escapeText(e.ticket.slice(-6).toUpperCase()):'';
+   const date=new Date(e.ts).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+   return '<div class="row"><div><b>'+escapeText(item.name)+'</b><br><small>'+label+ref+' · '+date+'</small></div><b>'+
+     (e.delta>0?'+':'')+stockNumber(e.delta)+' '+item.unit+'</b></div>';
+ }).join('');
+ const recipeList=catalog.map((dish,i)=>{
+   const lines=Object.entries(recipes[dish.id]||{}).map(([id,n])=>n+' '+goods[id].unit+' '+escapeText(goods[id].name)).join(' · ');
+   return '<div class="rank"><b>'+menu[i][0]+'</b><br><small>'+lines+'</small></div>';
+ }).join('');
+ return title('Ingredient stock',low+' low or overdue for a recount · '+notCounted+' not counted',
+   '<button class="outline" data-overview>← Overview</button>')+
+   '<div class="split gap"><section class="card"><h2>On hand</h2><p class="sub">Enter opening counts first. A negative estimate means a recount is due.</p>'+
+   items.slice().sort((a,b)=>Number(lowStock(b))-Number(lowStock(a))).map(row).join('')+
+   '</section><aside class="stockSide"><section class="card green"><h2>Recipe guide</h2><p class="sub">Example amounts deducted per portion when a ticket is marked prepared.</p>'+
+   recipeList+'</section><section class="card"><h2>Latest changes</h2><small>Last 30 ingredient movements</small>'+
+   (log||empty('Your first stock count will appear here.'))+'</section></aside></div>';
+}
+function openStock(id){
+ const item=data.inventory.items.find(i=>i.id===id);
+ if(!item)return;
+ editingStock=item;
+ const options=item.balance===null?'':'<option value="receive">Receive stock</option><option value="discard">Discard raw ingredients</option>';
+ $('#modalTitle').textContent=item.name;
+ $('#fields').innerHTML='<p class="sub">'+(item.balance===null?'No opening count yet.':'On hand · '+stockNumber(item.balance)+' '+item.unit)+'</p>'+
+   '<label>Action<select id="stockKind"><option value="count">Set physical count</option>'+options+'</select></label>'+
+   '<label><span id="qtyLabel">New total</span> ('+item.unit+')<input required id="stockQty" type="number" min="0" max="10000000" step="1"></label>'+
+   '<label>Reorder level ('+item.unit+')<input required id="minimum" type="number" min="0" max="10000000" step="1" value="'+item.minimum+'"></label>'+
+   '<p class="sub">Log discarded prepared meals in Waste log instead.</p>';
+ $('#confirm').textContent='Save stock';$('dialog').showModal();
+}
+
 function dashboard(){
+ if(inventoryPage)return stockPage();
+ const low=data.inventory.items.filter(lowStock).length;
+
  const all=data.orders,open=all.filter(o=>o.state<2),done=all.filter(o=>o.state===2),ready=open.filter(o=>o.state===1).length;
  const w=data.waste.reduce((n,x)=>n+x[1],0),sold=menu.map(()=>0);
  done.forEach(o=>o.items.forEach(([i,q])=>sold[i]+=q));
  const top=sold.map((q,i)=>[i,q]).sort((a,b)=>b[1]-a[1]).filter(x=>x[1]).slice(0,4);
  const stats=[['Delivered sales',amount(done.reduce((a,o)=>a+o.total,0)),done.length+' delivered orders',4],['Active orders',open.length,open.length-ready+' in the kitchen',2],['Ready to serve',ready,'Awaiting pickup',3],['Food discarded',w,w===1?'portion':'portions',6]];
- return title('Service overview','Indore café · All recorded orders','<button class="primary" data-log>'+icon(5)+'Log waste</button>')+
+ return title('Service overview','Indore café · All recorded orders','<div class="tools"><button class="outline" data-inventory>Inventory'+(low?' · '+low+' low':'')+'</button><button class="primary" data-log>'+icon(5)+'Log waste</button></div>')+
  '<div class="stats">'+stats.map(([l,n,h,k],i)=>'<div class="card stat '+(!i?'dark':'')+'"><div class="line">'+l+icon(k)+'</div><strong>'+n+'</strong><small>'+h+'</small>'+(!i?'<svg viewBox="0 0 120 90" fill="none" stroke="#c6ef9e" stroke-width="1.4"><path d="M39 94Q54 43 114 19M48 76Q26 20 114 19Q103 86 48 76M56 65L66 37M72 51L96 51M68 87Q96 65 128 72"/></svg>':'')+'</div>').join('')+'</div>'+
  '<div class="split"><section class="card"><div class="line"><h2>Order activity</h2>'+nav(2,'Kitchen')+'</div>'+(all.slice().reverse().map(row).join('')||empty('No orders yet.'))+'</section><aside class="side"><section class="card"><div class="line"><h2>Top dishes</h2><small>Served</small></div>'+(top.length?'':empty('Deliver a ticket to see top dishes.'))+top.map(([i,q])=>'<div class="rank"><div class="line">'+menu[i][0]+'<b>'+q+'</b></div><div class="bar"><div style="width:'+100*q/top[0][1]+'%"></div></div></div>').join('')+'</section><section class="card green"><div class="line"><h2>Waste log</h2>'+icon(6)+'</div>'+(w?'':empty('No waste logged.'))+data.waste.slice().reverse().map(([i,q,r])=>'<div class="row"><div>'+menu[i][0]+'<br><small>'+r+'</small></div><b>× '+q+'</b></div>').join('')+'</section></aside></div>';
 }
@@ -176,11 +233,18 @@ function render(){
  }
 }
 function modal(){
+ editingStock=null;
  $('#modalTitle').textContent='Log waste';
- $('#fields').innerHTML='<label>Dish<select id="dish">'+menu.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select></label><label>Portions discarded<input required type="number" min="1" max="999" value="1" id="qty"></label><label>Reason<select id="reason"><option>Overproduction</option><option>Spillage</option><option>Returned</option><option>Expired</option></select></label>';
+ $('#fields').innerHTML='<label>Dish<select id="dish">'+menu.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select></label><label>Portions discarded<input required type="number" min="1" max="999" value="1" id="qty"></label><label>Reason<select id="reason"><option>Overproduction</option><option>Spillage</option><option>Returned</option><option>Expired</option></select></label><p class="sub">Prepared portions only. Ingredients were counted at preparation and will not be deducted again.</p>';
  $('#confirm').textContent='Save entry';$('dialog').showModal();
 }
 document.addEventListener('input',e=>{
+ if(e.target.id==='stockKind'){
+   const kind=e.target.value;
+   $('#qtyLabel').textContent={count:'New total',receive:'Quantity received',discard:'Quantity discarded'}[kind];
+   $('#stockQty').value='';
+   $('#stockQty').min=kind==='count'?'0':'1';
+ }
  if(e.target.id==='table')table=e.target.value;
  if(e.target.id==='payment')payment=e.target.value;
 });
@@ -221,6 +285,14 @@ document.addEventListener('submit',async e=>{
      window.scrollTo(0,0);
    });
  }
+ if(editingStock){
+   const {id,version}=editingStock;
+   const change={id,version,kind:$('#stockKind').value,qty:Number($('#stockQty').value),minimum:Number($('#minimum').value)};
+   return write(async()=>{
+     await request('/api/inventory',change);
+     editingStock=null;$('dialog').close();notify('Stock updated');
+   });
+ }
  const payload={dish:catalog[+$('#dish').value].id,qty:+$('#qty').value,reason:$('#reason').value};
  return write(async()=>{
    await request('/api/waste',payload);
@@ -240,7 +312,11 @@ document.addEventListener('click',async e=>{
    finally{pending=false;await refresh()}
    return;
  }
- if('view'in d)return navigate(+d.view);
+ if('inventory'in d||'overview'in d){
+   inventoryPage='inventory'in d;render();window.scrollTo(0,0);return;
+ }
+ if('stock'in d)return openStock(d.stock);
+ if('view'in d){inventoryPage=false;if(view===0&&d.view==='0'&&loaded){render();return}return navigate(+d.view)}
  else if('log'in d)return modal();
  else if('close'in d)return $('dialog').close();
  else if('bag'in d)return $('.cart').scrollIntoView({behavior:'smooth'});

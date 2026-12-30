@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const { access, filename, issue, digest } = require('./staff');
+const {inventory}=require('./inventory');
 const MENU = [
   { id: 'p1', name: 'Margherita Pizza', price: 249, category: 'Pizza' },
   { id: 'p2', name: 'Veggie Supreme', price: 299, category: 'Pizza' },
@@ -45,7 +46,8 @@ function openStore(filename) {
   const mine = db.prepare('SELECT * FROM orders WHERE guest=? ORDER BY ts,rowid');
   const queue = db.prepare('SELECT * FROM orders WHERE status=? ORDER BY ts,rowid');
   const advance = db.prepare('UPDATE orders SET status=? WHERE id=? AND status=?');
-  const lookup = db.prepare('SELECT status FROM orders WHERE id=?');
+  const stock=inventory(db);
+  const lookup = db.prepare('SELECT status,details FROM orders WHERE id=?');
   const discard = db.prepare('INSERT INTO waste(ts,dish,qty,reason) VALUES (?,?,?,?)');
   const history = db.prepare('SELECT * FROM orders ORDER BY ts,rowid');
   const waste = db.prepare('SELECT * FROM waste ORDER BY ts,id');
@@ -53,6 +55,7 @@ function openStore(filename) {
   const unpack = ({details,guest,...row}) => ({...JSON.parse(details),...row});
   return {
     auth: access(db),
+    adjust: stock.adjust,
     place({table,items,payment='Cash'} = {}, guest=null) {
       check(['number','string'].includes(typeof table) && /^[1-9][0-9]?$/.test(String(table)), 'Use table 1–99.');
       check(payments.includes(payment), 'Choose a payment method.');
@@ -73,11 +76,14 @@ function openStore(filename) {
     move(id,to) {
       check(['PREPARED','DELIVERED'].includes(to), 'Invalid status.');
       const from = to==='PREPARED' ? 'PLACED' : 'PREPARED';
-      if (advance.run(to,id,from).changes) return true;
-      const row = lookup.get(id);
-      check(row, 'Order not found.',404);
-      check(row.status===to,'Ticket has changed. Refresh the queue.',409);
-      return false;
+      return stock.atomic(()=>{
+        const row=lookup.get(id);
+        check(row,'Order not found.',404);
+        if(row.status===to)return false;
+        check(advance.run(to,id,from).changes,'Ticket has changed. Refresh the queue.',409);
+        if(to==='PREPARED')stock.consume(id,JSON.parse(row.details).items);
+        return true;
+      });
     },
     log({dish,qty,reason} = {}) {
       check(MENU.some(m=>m.id===dish) && validQty(qty,999) && reasons.includes(reason),'Check dish, portions and reason.');
@@ -85,7 +91,7 @@ function openStore(filename) {
     },
     snapshot: () => ({ menu:MENU, orders:history.all().map(unpack), waste:waste.all() }),
     forView(role,guest) {
-      if(role==='owner')return {role,...this.snapshot()};
+      if(role==='owner')return {role,...this.snapshot(),inventory:stock.overview()};
       if(role==='customer')return {role,menu:MENU,orders:mine.all(guest).map(unpack),waste:[]};
       check(role==='kitchen'||role==='waiter','Invalid station.',403);
       const orders=queue.all(role==='kitchen'?'PLACED':'PREPARED').map(unpack);
@@ -150,6 +156,11 @@ function installRoutes(app,store,io){
       res.json({ok:true});
     });
   }
+  app.post('/api/inventory',requireRole('owner'),(req,res)=>{
+    const item=store.adjust(req.body||{});
+    io.emit('service:changed');
+    res.json({ok:true,item});
+  });
   app.post('/api/waste',requireRole('owner'),(req,res)=>{
     store.log(req.body||{});
     io.emit('service:changed');
