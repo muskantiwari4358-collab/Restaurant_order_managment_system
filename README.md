@@ -89,6 +89,34 @@ Use JSON for POST bodies. Staff requests include the session token as an Authori
 
 Run `node --test` after installing dependencies. Tests use disposable databases. The interface suite runs the inline client and route handlers with simulated DOM and transport. The HTTP suite uses an ephemeral loopback port and skips when Express or Socket.IO is unavailable. The storage tests cover restarts, order migration and price calculations.
 
+## Private Docker rehearsal
+
+Use a single container and a persistent named volume. Bind the port only to your computer. The image runs as a non-root user. No keys, SQLite database or test data are copied into it.
+
+```sh
+docker build -t wastewise:local .
+docker volume create wastewise-data
+# First setup only. Each of these commands replaces the key for its role.
+docker run --rm -v wastewise-data:/data wastewise:local node staff.js owner
+docker run --rm -v wastewise-data:/data wastewise:local node staff.js kitchen
+docker run --rm -v wastewise-data:/data wastewise:local node staff.js waiter
+docker run -d --name wastewise -p 127.0.0.1:3000:3000 -v wastewise-data:/data wastewise:local
+```
+
+Check [health](http://127.0.0.1:3000/healthz) and open the customer menu. Use `docker stop wastewise` and `docker start wastewise` to stop and resume. The volume stores /data/wastewise.sqlite. Back up the volume before upgrading. The image listens on all interfaces **inside** Docker. Keep the loopback port mapping. Do not use host networking.
+
+## Browser verification
+
+Run these commands after npm ci in a development checkout. The browser check creates disposable staff keys and an isolated database. It prints the location of screenshots for visual review.
+
+```sh
+npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+npx playwright install chromium
+node browser-check.cjs
+```
+
+The check covers the live customer, kitchen, waiter and owner flows at phone, tablet and desktop widths. It checks for horizontal page overflow and JavaScript errors. Before exposing the app to the public, review the screenshots, set up HTTPS, individual staff accounts, a shared-device policy, managed backups and monitoring.
+
 ## Original interface screenshots
 
 ### Customer Panel

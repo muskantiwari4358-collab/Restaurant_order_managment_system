@@ -55,6 +55,7 @@ function openStore(filename) {
   const active = db.prepare("SELECT * FROM orders WHERE status!='DELIVERED' ORDER BY ts,rowid");
   const unpack = ({details,guest,...row}) => ({...JSON.parse(details),...row});
   return {
+    healthy: () => db.prepare('SELECT EXISTS(SELECT 1 FROM orders) AS present').get().present !== undefined,
     auth: access(db),
     adjust: stock.adjust,
     place({table,items,payment='Cash'} = {}, guest=null) {
@@ -182,6 +183,13 @@ function start() {
   const server = require('node:http').createServer(app);
   const io = new Server(server);
   const store = openStore(filename());
+  app.disable('x-powered-by');
+  app.get('/healthz',(req,res)=>{
+    try {
+      if(!store.healthy())return res.sendStatus(503);
+      res.json({ok:true});
+    }catch{res.sendStatus(503)}
+  });
   app.use(express.json({limit:'32kb'}));
   app.get(['/', '/index.html', '/owner.html', '/kitchen.html', '/waiter.html'], (req,res)=>{
     res.sendFile(path.join(__dirname,'wastewise.html'));
@@ -196,7 +204,8 @@ function start() {
   });
   // Keep the development workspace on this machine.
   const port = Number(process.env.PORT || 3000);
-  server.listen(port,'127.0.0.1',()=>console.log('WasteWise: http://127.0.0.1:'+server.address().port));
+  const host=process.env.WASTEWISE_CONTAINER==='1'?'0.0.0.0':'127.0.0.1';
+  server.listen(port,host,()=>console.log('WasteWise: http://127.0.0.1:'+server.address().port));
   return {server,io,store};
 }
 module.exports = {openStore,start,installRoutes};

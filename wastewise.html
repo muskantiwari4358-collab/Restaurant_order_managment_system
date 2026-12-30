@@ -28,6 +28,8 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .miniTrend{display:flex;gap:4px;align-items:flex-end;height:34px}.miniTrend span{width:9px;background:#6ba88a;border-radius:4px 4px 1px 1px}
 .miniTrend span:last-child{background:#154f40}
 @media(max-width:520px){.miniTrend{gap:2px}.miniTrend span{width:5px}.servings{min-width:46px}.forecastRow .line{gap:6px}.stockSide .row{gap:5px}}
+@media(max-width:1080px){.head{flex-wrap:wrap;padding:14px 0 8px}nav{order:3;width:100%;justify-content:space-between}}
+@media(max-width:630px){.head nav{flex-wrap:wrap}.head nav button{min-width:0}.head nav [data-logout]{flex-basis:100%;padding:6px}.tools{flex-wrap:wrap}.tools button{padding:10px}.stats,.dishes{grid-template-columns:repeat(2,minmax(0,1fr))}.line.title{flex-wrap:wrap}.split,.grid,.side{grid-template-columns:minmax(0,1fr)}.card,.card b{overflow-wrap:anywhere}.cart input,.cart select,.cart label{min-width:0}.card .line{min-width:0}}
 </style></head><body>
 <header><div class="head"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#154f40"/><path d="M10 23Q4 11 10 9Q21 11 19 26Q27 29 31 12Q17 12 20 30" fill="#dbf4a0"/><path d="M9 17Q10 31 21 31Q30 31 32 19" fill="none" stroke="#dbf4a0" stroke-width="2.7" stroke-linecap="round"/></svg>WasteWise</div><nav aria-label="Workspaces"></nav><span class="demo">Connecting…</span></div></header>
 <main><p role="status">Loading orders…</p></main><footer><div id="session">Local workspace · Customer</div><button data-refresh>Refresh</button></footer>
@@ -338,7 +340,8 @@ document.addEventListener('submit',async e=>{
      const {id}=await request('/api/order',{table,items,payment});
      cart={};filter='All';render();
      notify('Ticket #'+id.slice(-6).toUpperCase()+' sent to the kitchen');
-     window.scrollTo(0,0);
+     if(typeof matchMedia==='function'&&matchMedia('(max-width:970px)').matches) $('.cart').scrollIntoView();
+     else window.scrollTo(0,0);
    });
  }
  if(editingStock){
