@@ -1,4 +1,4 @@
-# Restaurant Order Management System
+# WasteWise — Restaurant Order Management System
 
 A simple real-time restaurant order management system built with Node.js, Express, and Socket.IO. The project helps customers place orders and allows kitchen and waiter staff to track order status live from separate screens.
 
@@ -68,6 +68,8 @@ restaurant-order-system/
 
 ## Installation
 
+Use Node.js 24 or later with built-in `node:sqlite`. Check with `node -v` before installing.
+
 ```bash
 npm install
 ```
@@ -102,13 +104,22 @@ The server runs on:
 3. The kitchen panel receives the order and updates it to `PREPARED`.
 4. The waiter panel sees the update and marks it as `DELIVERED`.
 
-## Current Limitation
+## Order storage and restart check
 
-The project currently stores orders in memory, so all order data is lost when the server restarts.
+SQLite saves orders in ~/wastewise.sqlite, outside the public directory. Set WASTEWISE_DB to a writable file path to use a different database. Use persistent disk storage if hosting the app. Run one server per database.
+
+1. Start the server and place a sample order from the customer page.
+2. Stop and restart the server using the same database. Refresh the kitchen page and check that the ticket is still there.
+3. Mark it prepared, restart again and check the waiter page.
+4. Mark it delivered and refresh. Delivered tickets remain in SQLite but leave the active queue.
+
+The server returns 400 for missing table or empty items, 404 for unknown orders and 409 for invalid status transitions. Repeating the current status is safe.
+
+This is a local demo. Use sample data only. Staff authentication and server-side price verification are still needed before real restaurant use.
 
 ## Future Improvements
 
-- Add MongoDB or MySQL for persistent storage
+- Track ingredient use and discarded portions by dish
 - Add login for admin, kitchen, and waiter roles
 - Add order history and billing
 - Add validation and better error handling
