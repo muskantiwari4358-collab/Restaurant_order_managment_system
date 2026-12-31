@@ -96,4 +96,57 @@ function example(menu,recipes,now=Date.now()){
   return forecast({menu,orders,inventory:{items:[],recipes},
     waste:[{dish:'p1',reason:'Overproduction',qty:9,ts:(today-2)*DAY}]},now);
 }
-module.exports={forecast,example};
+// Read-only owner suggestions. Use completed India days, independent of the chart filter.
+function recommendations({inventory,menu,waste,plan},now=Date.now()){
+  const today=dateIndex(now), tips=[];
+  const lots=inventory.items.flatMap(item=>(item.lots||[]).map(lot=>({...lot,item})))
+    .sort((a,b)=>a.expiry.localeCompare(b.expiry));
+  const expired=lots.filter(l=>l.expiry<iso(today));
+  const soon=lots.find(l=>l.expiry>=iso(today)&&l.expiry<=iso(today+2));
+  const describe=l=>l.item.name+' · '+l.qty+' '+l.item.unit;
+  if(expired.length){
+    const first=expired[0];
+    tips.push({kind:'expired',title:describe(first),
+      detail:'Expired '+first.expiry+'. Separate expired stock and record disposal.'+
+        (expired.length>1?' Check '+(expired.length-1)+' more expired batches.':'')});
+  }
+  if(soon){
+    const dish=menu.find(d=>inventory.recipes[d.id]?.[soon.item.id]);
+    const when=soon.expiry===iso(today)?'today':soon.expiry===iso(today+1)?'tomorrow':soon.expiry;
+    tips.push({kind:'soon',title:describe(soon),
+      detail:'Due '+when+'. Check the label and condition before service.'+
+        (dish?' Recipe to check for existing orders: '+dish.name+'.':'')});
+  }
+  const batches=plan.rows.filter(r=>r.hold>0&&r.portions>r.hold)
+    .sort((a,b)=>b.hold-a.hold||b.over-a.over);
+  if(batches.length){
+    const r=batches[0];
+    tips.push({kind:'batch',title:menu.find(d=>d.id===r.id).name,
+      detail:r.over+' extra portions logged in 7 days. Start with '+(r.portions-r.hold)+
+        ' of '+r.portions+' forecast tomorrow. Make the rest as ordered.'});
+  }
+  const actions={
+    Spillage:'Check serving containers and handoffs.',
+    Returned:'Check order accuracy and ask why dishes came back.',
+    Overproduction:'Try a smaller first batch and track repeat orders.',
+    Expired:'Review holding times and label preparation dates.'
+  };
+  const groups=new Map();
+  for(const e of waste){
+    const day=dateIndex(e.ts);
+    if(!Number.isFinite(day)||day<today-7||day>=today||!Object.hasOwn(actions,e.reason))continue;
+    if(e.reason==='Overproduction'&&batches[0]?.id===e.dish)continue;
+    const key=e.dish+'|'+e.reason;
+    const g=groups.get(key)||{dish:e.dish,reason:e.reason,qty:0};
+    g.qty+=e.qty;
+    groups.set(key,g);
+  }
+  const top=[...groups.values()].sort((a,b)=>b.qty-a.qty)[0];
+  if(top){
+    const dish=menu.find(d=>d.id===top.dish);
+    if(dish)tips.push({kind:'review',title:dish.name,
+      detail:top.reason+' · '+top.qty+(top.qty===1?' portion':' portions')+' in 7 days. '+actions[top.reason]});
+  }
+  return tips;
+}
+module.exports={forecast,example,recommendations};

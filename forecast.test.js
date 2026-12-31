@@ -99,3 +99,35 @@ test('tomorrow excludes batches dated today or earlier in India',()=>{
   ];
   assert.equal(forecast(s,now).needs[0].short,1150);
 });
+
+test('owner actions separate expired lots, upcoming stock and a forecast-backed batch',()=>{
+  const {recommendations}=require('./forecast');
+  const s=sample(28);
+  s.menu[0].name='Cold Coffee';
+  Object.assign(s.inventory.items[0],{name:'Milk',unit:'ml',lots:[
+    {expiry:'2027-01-03',qty:600},{expiry:'2026-12-30',qty:100},{expiry:'2026-12-31',qty:550}
+  ]});
+  s.waste.push({dish:'d3',reason:'Overproduction',qty:12,ts:now-DAY});
+  s.plan=forecast(s,now);
+  const copy=structuredClone(s);
+  const tips=recommendations(s,now);
+  assert.deepEqual(tips.map(t=>t.kind),['expired','soon','batch']);
+  assert.match(tips[0].title,/100 ml/);
+  assert.doesNotMatch(tips[0].detail,/Coffee/);
+  assert.match(tips[1].detail,/Due today.*Cold Coffee/);
+  assert.match(tips[2].detail,/Start with 8 of 10/);
+  assert.deepEqual(s,copy);
+});
+test('review uses only seven complete India days and does not invent forecasts',()=>{
+  const {recommendations}=require('./forecast');
+  const s=sample(3);
+  s.menu[0].name='Cold Coffee';
+  s.plan=forecast(s,now);
+  assert.deepEqual(recommendations(s,now),[]);
+  const event=(ago,qty,reason)=>({dish:'d3',reason,qty,ts:now-ago*DAY});
+  s.waste.push(event(0,99,'Spillage'),event(8,99,'Expired'),
+    event(7,3,'Returned'),event(1,2,'Returned'),event(2,4,'Spillage'));
+  const tips=recommendations(s,now);
+  assert.equal(tips.length,1);
+  assert.match(tips[0].detail,/Returned · 5 portions/);
+});

@@ -61,6 +61,7 @@ test('independent customers, staff scope, key rotation, logout and notification 
   for(const role of ['kitchen','waiter']){
     assert.equal((await first('/api/inventory',post({},staff[role]))).status,403);
     assert.equal((await read(first,staff[role])).inventory,undefined);
+    assert.equal((await read(first,staff[role])).tips,undefined);
   }
   assert.equal((await first('/api/inventory',post({}))).status,401);
   assert.equal((await first(path+'/prepared',post({}))).status,401);
@@ -160,6 +161,10 @@ test('guest cart → kitchen → waiter → owner, waste entry and sign out',asy
   assert.match(screen(),/Expiry watch/);
   await click({overview:''});
   assert.match(screen(),/1 expiry alert/);
+  assert.match(screen(),/Expired stock/);
+  await click({advice:'inventory'});
+  assert.match(screen(),/Ingredient stock/);
+  await click({overview:''});
   await click({inventory:''});
   await click({stock:'milk'});
   field('#stockExpiry').value='';
@@ -169,9 +174,98 @@ test('guest cart → kitchen → waiter → owner, waste entry and sign out',asy
   assert.match(screen(),/Inventory · 1 low/);
   await click({log:''});
   field('#dish').value='6';field('#qty').value='2';field('#reason').value='Returned';
+  field('#unitCost').value='32.45';
   await submit('waste');assert.match(screen(),/Returned/);
+  assert.match(screen(),/₹64.90/);
+  await click({log:''});
+  field('#unitCost').value='';
+  field('#qty').value='1';
+  await submit('waste');
+  assert.match(screen(),/1 portion excluded/);
+  assert.match(screen(),/Waste trend/);
+  await click({period:'28'});
+  assert.match(screen(),/Previous 28 days/);
+  assert.match(screen(),/3 portions/);
+  assert.match(screen(),/Export CSV/);
+  assert.match(screen(),/₹64.90/);
   db.place({table:8,items:[{id:'p2',qty:1}]});
   await events['service:changed']();assert.match(screen(),/T8</);
+  await click({tickets:'ready'});
+  assert.match(screen(),/No matching orders/);
+  await click({tickets:'delivered'});
+  assert.doesNotMatch(screen(),/T8</);
+  for(let i=20;i<30;i++)db.place({table:i,items:[{id:'p2',qty:1}]});
+  await events['service:changed']();
+  assert.doesNotMatch(screen(),/T29</);
+  await click({tickets:'cooking'});
+  assert.equal(screen().match(/class="row ticket"/g).length,8);
+  assert.match(screen(),/Show 3 more orders/);
+  await click({expandOrders:''});
+  assert.equal(screen().match(/class="row ticket"/g).length,11);
+  await click({expandOrders:''});
+  assert.equal(screen().match(/class="row ticket"/g).length,8);
   await click({logout:''});assert.match(screen(),/Staff access/);
-  assert.doesNotMatch(screen(),/Returned/);
+  assert.doesNotMatch(screen(),/Returned|Export CSV|Waste trend|Waste prevention/);
+});
+
+test('waste reporting handles IST midnight, previous periods, CSV quoting and unpriced entries',()=>{
+  const html=readFileSync(path.join(__dirname,'wastewise.html'),'utf8');
+  const helpers=html.slice(html.indexOf('const serviceDay='),html.indexOf('function downloadWaste('));
+  const {serviceDay,wastePeriod,wasteCSV}=vm.runInNewContext(helpers+';({serviceDay,wastePeriod,wasteCSV})');
+  const start=Date.parse('2026-12-31T18:30:00Z'),day=86400000;
+  const today=serviceDay(start);
+  const rows=[[0,2,'Returned',3245,start],[0,1,'Spillage',null,start-1],
+    [0,3,'Expired',0,start-6*day],[0,4,'Expired',10,start-7*day],[0,2,'Returned',100,start+day]];
+  const week=wastePeriod(rows,today,7);
+  assert.equal(week.qty,6);
+  assert.equal(week.previous,4);
+  assert.equal(week.cost,6490);
+  assert.equal(week.missing,1);
+  assert.equal(week.buckets[6].qty,2);
+  assert.equal(week.buckets[5].qty,1);
+  assert.equal(wastePeriod(rows,today,28).buckets[2].qty,4);
+  const lines=wasteCSV(week.entries,[{id:'d3',name:'Coffee, "iced"'}]).split('\r\n');
+  assert.equal(lines[1],'"2027-01-01","d3","Coffee, ""iced""",2,"Returned","32.45","64.90"');
+  assert.match(lines[2],/"Spillage","",""$/);
+  assert.match(lines[3],/"0.00","0.00"$/);
+  assert.equal(lines.length,5);
+});
+
+test('only an owner can preview and import waste, with repeat entries and stale previews handled',async t=>{
+  const {db,client,keys}=fixture(t);
+  const send=client(),url='/api/waste/import';
+  const line='"2026-01-01","d3","Cold Coffee",2,"Returned","32.45","64.90"';
+  const csv='\ufeffdate_ist,dish_id,dish_name,portions_wasted,waste_reason,unit_cost_inr,total_cost_inr\r\n'+line+'\r\n'+line+'\r\n';
+  assert.equal((await send(url,post({csv}))).status,401);
+  const login=async role=>(await (await send('/api/login',post({role,key:keys[role]}))).json()).token;
+  const kitchen=await login('kitchen');
+  assert.equal((await send(url,post({csv},kitchen))).status,403);
+  const token=await login('owner');
+  const preview=await (await send(url,post({csv},token))).json();
+  assert.equal(preview.portions,4);
+  assert.equal(preview.cost,12980);
+  assert.equal(db.snapshot().waste.length,0);
+  const body={csv,previewId:preview.previewId};
+  assert.equal((await send(url,post(body,token))).status,200);
+  assert.equal((await send(url,post(body,token))).status,409);
+  assert.equal(db.importWaste(csv).added,0);
+  assert.equal(db.snapshot().waste.length,2);
+  assert.equal(db.snapshot().waste[0].unitCostPaise,3245);
+  assert.equal(db.snapshot().waste[0].ts,Date.parse('2025-12-31T18:30:00Z'));
+});
+
+test('sample data skips zero rows, preserves unknown costs and rejects invalid files before writing',t=>{
+  const {db}=fixture(t);
+  const csv='date_ist,dish_id,portions_wasted,waste_reason,unit_price_inr\n2026-01-01,p1,0,,249\n2026-01-02,d3,2,Spillage,119';
+  for(const row of ['2026-02-30,d3,1,Returned,119','2026-01-01,xyz,1,Returned,99','"2026-01-01,d3,1,Expired,0','2026-01-01,d3,-1,Expired,0']){
+    assert.throws(()=>db.importWaste(csv+'\n'+row,'invalid'),{status:400});
+  }
+  assert.equal(db.snapshot().waste.length,0);
+  const report=db.importWaste(csv);
+  assert.equal(report.zero,1);
+  assert.equal(report.unknown,2);
+  db.importWaste(csv,report.previewId);
+  assert.equal(db.snapshot().waste[0].unitCostPaise,null);
+  assert.equal(db.snapshot().orders.length,0);
+  assert.equal(db.forView('owner').inventory.events.length,0);
 });

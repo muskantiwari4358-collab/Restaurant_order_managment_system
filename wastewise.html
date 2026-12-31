@@ -30,10 +30,47 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 @media(max-width:520px){.miniTrend{gap:2px}.miniTrend span{width:5px}.servings{min-width:46px}.forecastRow .line{gap:6px}.stockSide .row{gap:5px}}
 @media(max-width:1080px){.head{flex-wrap:wrap;padding:14px 0 8px}nav{order:3;width:100%;justify-content:space-between}}
 @media(max-width:630px){.head nav{flex-wrap:wrap}.head nav button{min-width:0}.head nav [data-logout]{flex-basis:100%;padding:6px}.tools{flex-wrap:wrap}.tools button{padding:10px}.stats,.dishes{grid-template-columns:repeat(2,minmax(0,1fr))}.line.title{flex-wrap:wrap}.split,.grid,.side{grid-template-columns:minmax(0,1fr)}.card,.card b{overflow-wrap:anywhere}.cart input,.cart select,.cart label{min-width:0}.card .line{min-width:0}}
+.trend{margin-bottom:20px}.trend .line,.trend .tools{flex-wrap:wrap}.trend .tools{gap:5px}.trend button{font-size:13px;padding:8px 11px}.trend button[aria-pressed=true]{background:var(--green);color:white}
+.wgrid{display:grid;grid-template-columns: minmax(190px,1fr) 2.4fr;gap:16px;margin-top:15px;align-items:center}
+.wgrid strong{font-size:24px}.wgrid small{display:block;margin-top:6px}.wbars{display:flex;gap:4px;align-items:flex-end;background:linear-gradient(#edf2ed 1px,transparent 1px) 0 100%/100% 24px}
+.wcol{flex:1;display:grid;justify-items:center;min-width:0;font-size:12px}.wcol i{display:block;background:var(--green);width:65%;max-width:62px;border-radius:5px 5px 0 0}.wcol span{padding-top:4px;background:white;width:100%;text-align:center}
+@media(max-width:720px){.wgrid{grid-template-columns:1fr}.wcol{font-size:11px}.trend button{padding:7px 9px}.wbars{gap:1px}}
+.actions{margin:20px 0}.actions>.line{flex-wrap:wrap;margin-bottom:10px}.tipgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,226px),1fr));gap:12px}
+.tip{display:flex;flex-direction:column;align-items:flex-start;background:white;border:1px solid var(--line);border-radius:16px;padding:17px;min-width:0}
+.tip small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--green);font-weight:700}
+.tip strong{font-size:17px;line-height:1.25;margin:8px 0;overflow-wrap:anywhere}.tip p{font-size:14px;color:#42594f;margin:0 0 8px}
+.tip button{font-size:13px;margin:auto 0 0 -6px;padding:6px;color:var(--green)}
+.tip.expired{background:#fff3e9;border-color:#f2d6be}.tip.expired small{color:#98401d}.tip.batch{background:#e7f3e5}
+@media(max-width:580px){.tipgrid{grid-template-columns:1fr}.tip{padding:14px}.tip p{margin-bottom:3px}}
+.ownerTools,.ticketFilters{display:flex;flex-wrap:wrap;gap:7px}
+.ownerTools{justify-content:flex-end}.ownerTools button{font-size:14px}
+.ticketFilters{margin:14px 0 4px}.ticketFilters button{font-size:13px;padding:8px 11px;background:#f1f5ef;gap:6px}
+.ticketFilters button[aria-pressed=true]{background:var(--green);color:white}.ticketFilters span{font-weight:400;opacity:.85}
+.activity .ticket{grid-template-columns:56px minmax(0,1fr) auto minmax(64px,auto)}
+.activity .ticket small{display:block}.ticketTime{font-size:12px;color:var(--muted);display:block;margin:2px 0}
+.side .green{max-height:440px;overflow:auto}.actions .tip{border-left:4px solid #77a58d}.actions .expired{border-left-color:#c96432}.actions .soon{border-left-color:#da9e32}
+@media(max-width:1020px){.title:has(.ownerTools){flex-direction:column;align-items:stretch;gap:13px}.ownerTools{justify-content:flex-start}}
+@media(max-width:630px){
+ .ownerTools{display:grid;grid-template-columns:1fr 1fr}.ownerTools [data-inventory]{grid-row:2;grid-column:1/-1}
+ .ownerTools button,.trend .tools button,.ticketFilters button{min-height:40px}
+ .trend .tools,.ticketFilters{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .activity .ticket{grid-template-columns:44px minmax(0,1fr) auto;align-items:start}
+ .activity .ticket>div:nth-child(2){grid-row:span 2}.activity .ticket .price{display:block;grid-column:3;align-self:start}
+ .stat strong{font-size:clamp(21px,6.2vw,26px)}.stat>svg{opacity:.23}
+ .wcol span{font-size:10px;line-height:1.2;min-height:28px}
+ .tip button{min-height:40px}.head .demo{font-size:11px}
+}
 </style></head><body>
 <header><div class="head"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#154f40"/><path d="M10 23Q4 11 10 9Q21 11 19 26Q27 29 31 12Q17 12 20 30" fill="#dbf4a0"/><path d="M9 17Q10 31 21 31Q30 31 32 19" fill="none" stroke="#dbf4a0" stroke-width="2.7" stroke-linecap="round"/></svg>WasteWise</div><nav aria-label="Workspaces"></nav><span class="demo">Connecting…</span></div></header>
 <main><p role="status">Loading orders…</p></main><footer><div id="session">Local workspace · Customer</div><button data-refresh>Refresh</button></footer>
-<dialog><form><div class="line"><h2 id="modalTitle"></h2><button type="button" aria-label="Close" data-close>✕</button></div><div id="fields"></div><button class="primary wide gap" id="confirm"></button></form></dialog><div role="status" class="notice"></div>
+<dialog><form><div class="line"><h2 id="modalTitle"></h2><button type="button" aria-label="Close" data-close>✕</button></div><div id="fields"></div><button class="primary wide gap" id="confirm"></button></form></dialog>
+<dialog id="csvDialog" aria-labelledby="csvHeading">
+ <div class="line"><h2 id="csvHeading">Import waste records</h2><form method="dialog"><button type="submit" aria-label="Close import">✕</button></form></div>
+ <label>Waste CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label>
+ <p id="csvSummary" role="status" style="white-space:pre-line"></p>
+ <p class="sub">Matching dates, dishes, quantities and reasons are skipped. Existing costs stay unchanged.</p>
+ <button type="button" class="primary wide" id="csvSave" disabled>Import new entries</button>
+</dialog><div role="status" class="notice"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const $=q=>document.querySelector(q);
@@ -57,6 +94,7 @@ let session=null,expiresTimer,displayedRole='customer';
 const roleName=i=>roles[i].toLowerCase();
 const authorized=()=>view===1 || (session?.role===roleName(view)&&session.expires>Date.now());
 function forget(){
+ ticketFilter='all';ticketLimit=8;trendDays=7;
  inventoryPage=false;planMode='';editingStock=null;
  clearTimeout(expiresTimer);
  session=null;
@@ -64,6 +102,7 @@ function forget(){
  data={orders:[],waste:[]};
  displayedRole='customer';
  if($('dialog').open)$('dialog').close();
+ if($('#csvDialog')?.open)$('#csvDialog').close();
 }
 function showGate(){
  return '<section class="card gate"><div class="tagline">'+icon(view)+' &nbsp; Staff access</div>'+
@@ -81,12 +120,12 @@ function applySnapshot(s){
  const index=id=>catalog.findIndex(m=>m.id===id);
  const orders=s.orders.map(o=>{
    const items=o.items.map(line=>[index(line?.id),Number(line?.qty)]).filter(([i,q])=>i>=0&&Number.isFinite(q));
-   return {id:escapeText(o.id.slice(-6).toUpperCase()),key:o.id,table:escapeText(o.table),
+   return {id:escapeText(o.id.slice(-6).toUpperCase()),key:o.id,ts:o.ts,table:escapeText(o.table),
      state:['PLACED','PREPARED','DELIVERED'].indexOf(o.status),mine:s.role==='customer',items,
      total:Number.isFinite(o.total)?o.total:sum(items),pay:o.payment==='COD'?'Cash':escapeText(o.payment)};
  });
- const waste=s.waste.map(w=>[index(w.dish),w.qty,escapeText(w.reason)]).filter(([i])=>i>=0);
- data={orders,waste,inventory:s.inventory,plan:s.plan,examplePlan:s.examplePlan};
+ const waste=s.waste.map(w=>[index(w.dish),w.qty,w.reason,w.unitCostPaise,w.ts]).filter(([i])=>i>=0);
+ data={orders,waste,inventory:s.inventory,tips:s.tips||[],plan:s.plan,examplePlan:s.examplePlan};
 }
 async function request(url,body,staff=view!==1){
  const headers={};
@@ -139,7 +178,7 @@ const nav=(v,t)=>'<button data-view="'+v+'" class="link">'+t+' ↗</button>';
 const title=(a,b,c='')=>'<div class="line title"><div><h1>'+a+'</h1><p class="sub">'+b+'</p></div>'+c+'</div>';
 const empty=t=>'<p class="empty">'+t+'</p>';
 const list=o=>o.items.map(([i,q])=>q+' × '+menu[i][0]).join(' · ');
-const row=o=>'<div class="row ticket"><span class="tabnum"><b>T'+o.table+'</b></span><div><strong>#'+o.id+'</strong><br><small>'+list(o)+'</small></div><div>'+tag(o.state)+'</div><div class="price">'+amount(o.total)+'</div></div>';
+const row=o=>'<div class="row ticket"><span class="tabnum"><b>T'+o.table+'</b></span><div><strong>#'+o.id+'</strong><span class="ticketTime">'+(Number.isFinite(o.ts)?activityTime.format(o.ts):'')+'</span><small>'+list(o)+'</small></div><div>'+tag(o.state)+'</div><div class="price">'+amount(o.total)+'</div></div>';
 let inventoryPage=false, editingStock=null;
 const stockNumber=n=>n.toLocaleString('en-IN');
 const lowStock=i=>i.balance!==null&&i.balance-(i.expired||0)<=i.minimum;
@@ -250,6 +289,146 @@ function prepPlan(){
    '<button class="outline wide gap" data-inventory>Review inventory</button>')+'</section></aside></div>';
 }
 
+const money=paise=>'₹'+(paise/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+let trendDays=7;
+const serviceDay=ts=>Math.floor((ts+19800000)/86400000);
+const isoDay=day=>new Date(day*86400000).toISOString().slice(0,10);
+function wastePeriod(rows,today,days){
+ const start=today-days+1, step=days===7?1:7;
+ const buckets=Array.from({length:days/step},(_,i)=>({day:start+i*step,qty:0}));
+ const entries=[];
+ let qty=0,previous=0,cost=0,missing=0;
+ for(const entry of rows){
+   const [,n,,price,ts]=entry,day=serviceDay(ts);
+   if(!Number.isFinite(day)||day<start-days||day>today)continue;
+   if(day<start){previous+=n;continue}
+   entries.push(entry);
+   buckets[Math.floor((day-start)/step)].qty+=n;
+   qty+=n;
+   if(price==null)missing+=n;
+   else cost+=n*price;
+ }
+ return {start,today,buckets,entries,qty,previous,cost,missing};
+}
+function wasteCSV(entries,dishes){
+ const field=value=>{
+   const s=String(value);
+   if(typeof value!=='string')return s;
+   return '"'+(/^[\s]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"';
+ };
+ const lines=['date_ist,dish_id,dish_name,portions_wasted,waste_reason,unit_cost_inr,total_cost_inr'];
+ for(const [i,n,reason,price,ts] of entries){
+   lines.push([isoDay(serviceDay(ts)),dishes[i].id,dishes[i].name,n,reason,
+     price==null?'':(price/100).toFixed(2),price==null?'':(n*price/100).toFixed(2)].map(field).join(','));
+ }
+ return '\uFEFF'+lines.join('\r\n')+'\r\n';
+}
+function chooseWasteCSV(){
+ const dialog=$('#csvDialog'),file=$('#csvFile'),summary=$('#csvSummary'),save=$('#csvSave');
+ let preview=null;
+ file.value='';file.disabled=false;save.disabled=true;
+ summary.textContent='Select a WasteWise export or sample CSV up to 24 KB. Sales and stock stay unchanged.';
+ dialog.onclose=()=>{file.value='';preview=null;file.onchange=null;save.onclick=null};
+ file.onchange=async()=>{
+   const selected=file.files[0];
+   save.disabled=true;preview=null;
+   if(!selected)return;
+   const current=()=>dialog.open&&file.files[0]===selected;
+   summary.textContent='Checking rows…';
+   try{
+     if(selected.size>24576)throw Error('Choose a file up to 24 KB.');
+     const csv=await selected.text();
+     if(!current())return;
+     const r=await request('/api/waste/import',{csv});
+     if(!current())return;
+     const cost=r.unknown===r.portions?'Cost unknown':money(r.cost)+' recorded cost';
+     summary.textContent=(r.added?r.added+' new entries · '+r.portions+' portions\n'+r.from+' to '+r.to+' IST\n'+cost+
+       (r.unknown?' · '+r.unknown+' portions without cost':''):'No new waste entries.')+
+       '\nSkipped '+r.duplicates+' matches and '+r.zero+' zero-portion rows.';
+     if(r.added){preview={csv,previewId:r.previewId};save.disabled=false}
+   }catch(err){if(current())summary.textContent=err.message}
+ };
+ save.onclick=async()=>{
+   if(!preview||pending)return;
+   const body=preview;
+   preview=null;save.disabled=true;file.disabled=true;
+   pending=true;
+   try{
+     const r=await request('/api/waste/import',body);
+     dialog.close();notify('Imported '+r.added+' waste entries');
+   }catch(err){summary.textContent=err.message;file.disabled=false;file.value=''}
+   finally{pending=false;await refresh()}
+ };
+ dialog.showModal();
+}
+function downloadWaste(){
+ const r=wastePeriod(data.waste,serviceDay(Date.now()),trendDays);
+ if(!r.entries.length)return notify('No entries in this period.');
+ const url=URL.createObjectURL(new Blob([wasteCSV(r.entries,catalog)],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');
+ a.href=url;
+ a.download='WasteWise-waste-'+isoDay(r.start)+'-to-'+isoDay(r.today)+'.csv';
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function wasteTrend(){
+ const r=wastePeriod(data.waste,serviceDay(Date.now()),trendDays);
+ const peak=Math.max(1,...r.buckets.map(b=>b.qty));
+ const label=d=>new Date(d*86400000).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+ const bars=r.buckets.map(b=>'<div class="wcol"><b>'+b.qty+'</b><i style="height:'+(b.qty?Math.max(4,72*b.qty/peak):2)+'px"></i><span>'+label(b.day)+'</span></div>').join('');
+ const controls=[7,28].map(n=>'<button data-period="'+n+'" aria-pressed="'+(n===trendDays)+'">'+n+' days</button>').join('');
+ return '<section class="card trend"><div class="line"><h2>Waste trend</h2><div class="tools">'+controls+
+   '<button class="outline" data-export-waste '+(r.qty?'':'disabled')+'>Export CSV</button><button class="outline" data-import-waste>Import CSV</button></div></div>'+
+   '<div class="wgrid"><div><strong>'+r.qty+(r.qty===1?' portion':' portions')+'</strong>'+
+   '<div>Previous '+trendDays+' days · '+r.previous+'</div><div>Recorded cost · '+(r.missing===r.qty?'—':money(r.cost))+'</div>'+
+   '<small>'+(r.missing?r.missing+' without cost · ':'')+label(r.start)+' – '+label(r.today)+' IST</small></div>'+
+   '<div><div class="wbars">'+bars+'</div><small>'+(trendDays===7?'Portions logged per day':'Portions per week · Dates show week starts')+' · Today included so far</small></div></div></section>';
+}
+function wasteCosts(){
+ const totals=new Map();
+ let total=0,missing=0;
+ for(const [dish,qty,,price] of data.waste){
+   if(price==null){missing+=qty;continue}
+   const cost=qty*price;
+   total+=cost;
+   totals.set(dish,(totals.get(dish)||0)+cost);
+ }
+
+ const ranked=[...totals].sort((a,b)=>b[1]-a[1]);
+ const bars=ranked.map(([dish,cost])=>
+   '<div class="rank"><div class="line">'+menu[dish][0]+'<b>'+money(cost)+'</b></div>'+
+   '<div class="bar"><div style="width:'+(total?100*cost/total:0)+'%"></div></div></div>').join('');
+ return '<section class="card"><div class="line"><h2>Waste cost</h2><b>'+(ranked.length?money(total):'—')+'</b></div>'+
+   '<p class="sub">Ingredient cost of discarded portions · All time</p>'+
+   (bars||empty('Enter a cost per portion when logging waste.'))+
+   (missing?'<p class="sub">'+missing+(missing===1?' portion excluded':' portions excluded')+' because cost is unknown.</p>':'')+'</section>';
+}
+function actionPanel(){
+ const labels={expired:'Expired stock',soon:'Due soon',batch:'Tomorrow’s prep',review:'Waste review'};
+ const cards=data.tips.map(t=>{
+   const target=t.kind==='batch'?'forecast':t.kind==='review'?'trend':'inventory';
+   const link={forecast:'See forecast',trend:'View waste chart',inventory:'Check inventory'}[target];
+   return '<article class="tip '+t.kind+'"><small>'+labels[t.kind]+'</small><strong>'+escapeText(t.title)+
+     '</strong><p>'+escapeText(t.detail)+'</p><button data-advice="'+target+'">'+link+' →</button></article>';
+ }).join('');
+ return '<section class="actions"><div class="line"><h2>Waste prevention</h2><small>Stock now · Last 7 complete days</small></div>'+
+   (cards?'<div class="tipgrid">'+cards+'</div>':'<p class="sub">Add stock dates or log discarded portions to see suggestions here.</p>')+'</section>';
+}
+let ticketFilter='all',ticketLimit=8;
+const activityTime=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'});
+function activity(orders){
+ const newest=orders.slice().reverse();
+ const groups={all:newest,cooking:[],ready:[],delivered:[]};
+ for(const order of newest)groups[['cooking','ready','delivered'][order.state]].push(order);
+ const matches=groups[ticketFilter];
+ const filters=Object.entries(groups).map(([name,group])=>
+   '<button data-tickets="'+name+'" aria-pressed="'+(ticketFilter===name)+'">'+name[0].toUpperCase()+name.slice(1)+' <span>'+group.length+'</span></button>').join('');
+ return '<section class="card activity"><div class="line"><h2>Order activity</h2>'+nav(2,'Kitchen')+'</div>'+
+   '<div class="ticketFilters" role="group" aria-label="Order status">'+filters+'</div>'+
+   (matches.slice(0,ticketLimit).map(row).join('')||empty(orders.length?'No matching orders.':'No orders yet.'))+
+   (matches.length>8?'<button class="outline wide gap" data-expand-orders>'+(
+     matches.length>ticketLimit?'Show '+Math.min(8,matches.length-ticketLimit)+' more orders':'Show fewer orders')+'</button>':'')+'</section>';
+}
 function dashboard(){
  if(planMode)return prepPlan();
  if(inventoryPage)return stockPage();
@@ -261,9 +440,10 @@ function dashboard(){
  done.forEach(o=>o.items.forEach(([i,q])=>sold[i]+=q));
  const top=sold.map((q,i)=>[i,q]).sort((a,b)=>b[1]-a[1]).filter(x=>x[1]).slice(0,4);
  const stats=[['Delivered sales',amount(done.reduce((a,o)=>a+o.total,0)),done.length+' delivered orders',4],['Active orders',open.length,open.length-ready+' in the kitchen',2],['Ready to serve',ready,'Awaiting pickup',3],['Food discarded',w,w===1?'portion':'portions',6]];
- return title('Service overview','Indore café · All recorded orders','<div class="tools"><button class="outline" data-plan="live">Forecast</button><button class="outline" data-inventory>Inventory'+(low?' · '+low+' low':'')+(alerts?' · '+alerts+' expiry alert'+(alerts===1?'':'s'):'')+'</button><button class="primary" data-log>'+icon(5)+'Log waste</button></div>')+
+ return title('Service overview','Indore café · All recorded orders','<div class="ownerTools"><button class="outline" data-plan="live">Forecast</button><button class="outline" data-inventory>Inventory'+(low?' · '+low+' low':'')+(alerts?' · '+alerts+' expiry alert'+(alerts===1?'':'s'):'')+'</button><button class="primary" data-log>'+icon(5)+'Log waste</button></div>')+
  '<div class="stats">'+stats.map(([l,n,h,k],i)=>'<div class="card stat '+(!i?'dark':'')+'"><div class="line">'+l+icon(k)+'</div><strong>'+n+'</strong><small>'+h+'</small>'+(!i?'<svg viewBox="0 0 120 90" fill="none" stroke="#c6ef9e" stroke-width="1.4"><path d="M39 94Q54 43 114 19M48 76Q26 20 114 19Q103 86 48 76M56 65L66 37M72 51L96 51M68 87Q96 65 128 72"/></svg>':'')+'</div>').join('')+'</div>'+
- '<div class="split"><section class="card"><div class="line"><h2>Order activity</h2>'+nav(2,'Kitchen')+'</div>'+(all.slice().reverse().map(row).join('')||empty('No orders yet.'))+'</section><aside class="side"><section class="card"><div class="line"><h2>Top dishes</h2><small>Served</small></div>'+(top.length?'':empty('Deliver a ticket to see top dishes.'))+top.map(([i,q])=>'<div class="rank"><div class="line">'+menu[i][0]+'<b>'+q+'</b></div><div class="bar"><div style="width:'+100*q/top[0][1]+'%"></div></div></div>').join('')+'</section><section class="card green"><div class="line"><h2>Waste log</h2>'+icon(6)+'</div>'+(w?'':empty('No waste logged.'))+data.waste.slice().reverse().map(([i,q,r])=>'<div class="row"><div>'+menu[i][0]+'<br><small>'+r+'</small></div><b>× '+q+'</b></div>').join('')+'</section></aside></div>';
+ actionPanel()+wasteTrend()+
+ '<div class="split">'+activity(all)+'<aside class="side">'+wasteCosts()+'<section class="card"><div class="line"><h2>Top dishes</h2><small>Served</small></div>'+(top.length?'':empty('Deliver a ticket to see top dishes.'))+top.map(([i,q])=>'<div class="rank"><div class="line">'+menu[i][0]+'<b>'+q+'</b></div><div class="bar"><div style="width:'+100*q/top[0][1]+'%"></div></div></div>').join('')+'</section><section class="card green"><div class="line"><h2>Waste log</h2>'+icon(6)+'</div>'+(w?'':empty('No waste logged.'))+data.waste.slice().reverse().map(([i,q,r])=>'<div class="row"><div>'+menu[i][0]+'<br><small>'+escapeText(r)+'</small></div><b>× '+q+'</b></div>').join('')+'</section></aside></div>';
 }
 function art(i){
  const circles=(pts,r,c)=>pts.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>').join('');
@@ -308,7 +488,7 @@ function render(){
 function modal(){
  editingStock=null;
  $('#modalTitle').textContent='Log waste';
- $('#fields').innerHTML='<label>Dish<select id="dish">'+menu.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select></label><label>Portions discarded<input required type="number" min="1" max="999" value="1" id="qty"></label><label>Reason<select id="reason"><option>Overproduction</option><option>Spillage</option><option>Returned</option><option>Expired</option></select></label><p class="sub">Prepared portions only. Ingredients were counted at preparation and will not be deducted again.</p>';
+ $('#fields').innerHTML='<label>Dish<select id="dish">'+menu.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select></label><label>Portions discarded<input required type="number" min="1" max="999" value="1" id="qty"></label><label>Ingredient cost per portion (₹, optional)<input id="unitCost" type="number" min="0" max="100000" step="0.01" placeholder="Leave blank if unknown"></label><label>Reason<select id="reason"><option>Overproduction</option><option>Spillage</option><option>Returned</option><option>Expired</option></select></label><p class="sub">Prepared portions only. Ingredients were counted at preparation and will not be deducted again.</p>';
  $('#confirm').textContent='Save entry';$('dialog').showModal();
 }
 document.addEventListener('input',e=>{
@@ -335,6 +515,7 @@ async function write(action){
  }finally{pending=false;await refresh()}
 }
 document.addEventListener('submit',async e=>{
+ if(e.target.method==='dialog')return;
  e.preventDefault();
  if(e.target.id==='signin'){
    if(pending)return;
@@ -370,7 +551,9 @@ document.addEventListener('submit',async e=>{
      editingStock=null;$('dialog').close();notify('Stock updated');
    });
  }
+ const cost=$('#unitCost').value;
  const payload={dish:catalog[+$('#dish').value].id,qty:+$('#qty').value,reason:$('#reason').value};
+ if(cost)payload.unitCostPaise=Math.round(Number(cost)*100);
  return write(async()=>{
    await request('/api/waste',payload);
    $('dialog').close();notify('Waste entry saved');
@@ -379,6 +562,26 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.type==='submit'&&b.form||pending)return;
  const d=b.dataset;
+ if(view===0&&session?.role==='owner'&&authorized()){
+   if('tickets'in d||'expandOrders'in d){
+     const region=$('.activity');
+     const before=region.getBoundingClientRect?.().top;
+     if('tickets'in d){ticketFilter=d.tickets;ticketLimit=8}
+     else{
+       const count=data.orders.filter(o=>ticketFilter==='all'||statuses[o.state].toLowerCase()===ticketFilter).length;
+       ticketLimit=ticketLimit<count?ticketLimit+8:8;
+     }
+     render();
+     if(before!==undefined)window.scrollBy(0,$('.activity').getBoundingClientRect().top-before);
+     return;
+   }
+   if(d.advice==='inventory'){inventoryPage=true;render();window.scrollTo(0,0);return}
+   if(d.advice==='forecast'){planMode='live';render();window.scrollTo(0,0);return}
+   if(d.advice==='trend'){$('.trend').scrollIntoView({block:'center'});return}
+   if('importWaste'in d)return chooseWasteCSV();
+   if('exportWaste'in d)return downloadWaste();
+   if('period'in d){trendDays=d.period==='28'?28:7;render();return}
+ }
  if('refresh'in d)return refresh();
  if('logout'in d||(d.view==='1'&&session)){
    pending=true;

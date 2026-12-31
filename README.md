@@ -43,6 +43,12 @@ The recipe guide uses **example quantities** for all seven dishes. Edit the reci
 
 The waste log counts discarded finished portions and never deducts ingredients a second time. For extra batches made outside the ticket system, record any untracked ingredient usage through a physical recount. Use **Discard raw ingredients** for spoilage before preparation.
 
+## Waste cost
+
+Use **Owner → Log waste** to enter the ingredient cost for one prepared portion in rupees. Two discarded coffees at ₹32.45 each add ₹64.90. The owner panel ranks dishes by total recorded cost. Each bar shows the dish’s share of the total. Costs are estimates based on staff entries and exclude labour, sales margins and raw inventory discards.
+
+The optional API field `unitCostPaise` accepts integers from 0 to 10,000,000. Blank costs and existing records stay unknown and are counted separately. A recorded zero is included.
+
 ## Expiry watch
 
 In **Owner → Inventory**, enter a use-by date with a count or receipt. Each receipt adds a batch. A physical count replaces all batches for that ingredient. For multiple dates, count the first batch and receive each remaining batch separately. Existing balances stay undated until updated.
@@ -143,3 +149,27 @@ The check covers the live customer, kitchen, waiter and owner flows at phone, ta
 ## Author
 
 Muskan Tiwari
+
+## Waste trend and CSV export
+
+From the owner overview, select **7 days** for daily bars or **28 days** for four weekly bars. The report includes today so far in India and compares portions with the previous period of the same length. Days without entries show zero logged portions. The report covers discarded prepared dishes only.
+
+**Export CSV** saves the selected period, one row per waste entry. Open the UTF-8 CSV in Excel. Dates use India time and costs are in rupees. Missing costs are blank, while reported zero costs appear as 0.00. The all-time waste ranking below the chart is independent of the date selector.
+
+### Import waste history
+
+Select **Import CSV** on the owner dashboard. Choose a UTF-8 CSV up to 24 KB and check the date range, new portions, costs and skipped rows before selecting **Import new entries**. The file can cover dates outside the chart. Only prepared food waste is imported. Sales, menu prices and inventory are untouched.
+
+Required headers are `date_ist` (YYYY-MM-DD), `dish_id`, `portions_wasted` (0–999) and `waste_reason` (Overproduction, Returned, Spillage or Expired). Optional columns include `dish_name`, `unit_cost_inr` and `total_cost_inr`. Use one line per record. Blank costs stay unknown. Zero-portion rows are ignored. The server rejects invalid files as a whole.
+
+Matching uses India date, dish ID, quantity and reason. Each existing record offsets one matching row in the file, even when the costs differ. To record a separate identical event use **Log waste**. Importing does not correct an existing cost. A preview writes nothing. The server validates the file again on confirmation and rejects stale previews if the proposed additions change.
+
+## Waste prevention
+
+The owner overview shows up to four rule-based suggestions. It separates overdue stock from the next batch due within two days. Recipe examples use the menu definitions and do not certify food safety. When the forecast suggests holding back some portions after overproduction, the panel shows the first batch size for tomorrow.
+
+The waste review highlights the dish and reason with the most discarded portions during the last seven complete India days, excluding any overproduction already shown in the prep suggestion. Its window stays fixed even when the chart shows today or a 28-day period. No suggestion changes stock, orders or forecasts.
+
+## Owner order history
+
+Order activity starts with the eight newest tickets. Filter by Cooking, Ready or Delivered to find an order, then use the button below the list to show more. Times use India Standard Time. Status filters apply only to the ticket list, so sales and waste totals stay consistent.

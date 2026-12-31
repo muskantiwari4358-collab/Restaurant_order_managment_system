@@ -14,7 +14,7 @@ test('prices come from the menu; open tickets, sales and waste survive restarts'
   assert.deepEqual(db.snapshot().orders,[]);
   const order = db.place(ticket);
   assert.equal(order.total,368);
-  db.log({dish:'d3',qty:2,reason:'Spillage'});
+  db.log({dish:'d3',qty:2,reason:'Spillage',unitCostPaise:3245});
   db.close(); db = openStore(filename);
   assert.deepEqual(db.active(),[order]);
   assert.throws(()=>db.move(order.id,'DELIVERED'),{status:409});
@@ -28,6 +28,7 @@ test('prices come from the menu; open tickets, sales and waste survive restarts'
   const {orders,waste} = db.snapshot();
   assert.equal(orders[0].status,'DELIVERED');
   assert.equal(orders[0].total,368);
+  assert.equal(waste[0].unitCostPaise,3245);
   assert.equal(waste[0].qty,2);
   assert.equal(waste[0].dish,'d3');
   assert.equal(waste[0].reason,'Spillage');
@@ -60,4 +61,16 @@ test('legacy tickets migrate without being claimed by a new guest', t=>{
   assert.equal(db.forView('customer','unknown').orders.length,0);
   assert.equal(db.forView('kitchen').orders[0].id,'legacy');
   assert.equal(db.forView('owner').orders.length,1);
+});
+
+test('waste costs distinguish zero from unknown and reject invalid paise',t=>{
+  const db=openStore(':memory:');
+  t.after(()=>db.close());
+  const entry={dish:'d3',qty:2,reason:'Spillage'};
+  for(const unitCostPaise of [-1,1.5,'45',10000001]){
+    assert.throws(()=>db.log({...entry,unitCostPaise}),{status:400});
+  }
+  db.log(entry);
+  db.log({...entry,unitCostPaise:0});
+  assert.deepEqual(db.snapshot().waste.map(w=>w.unitCostPaise),[null,0]);
 });

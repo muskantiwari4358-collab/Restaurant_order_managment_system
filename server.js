@@ -6,7 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const { access, filename, issue, digest } = require('./staff');
 const {inventory}=require('./inventory');
-const {forecast,example}=require('./forecast');
+const {forecast,example,recommendations}=require('./forecast');
 const MENU = [
   { id: 'p1', name: 'Margherita Pizza', price: 249, category: 'Pizza' },
   { id: 'p2', name: 'Veggie Supreme', price: 299, category: 'Pizza' },
@@ -24,6 +24,57 @@ function check(condition, message, status = 400) {
 function validQty(n, max) {
   return Number.isInteger(n) && n > 0 && n <= max;
 }
+// WasteWise exports use single-line cells. Reject broken quoting instead of shifting columns.
+function csvLine(line,row){
+  const fields=[];
+  let pos=0;
+  while(pos<=line.length){
+    const match=/^(?:"((?:[^"]|"")*)"|([^",]*))(,|$)/.exec(line.slice(pos));
+    check(match && fields.length<32,'Row '+row+': invalid CSV format.');
+    fields.push((match[1]===undefined?match[2]:match[1].replaceAll('""','"')).trim());
+    if(!match[3])break;
+    pos+=match[0].length;
+  }
+  return fields;
+}
+const localDate=ts=>new Date(ts+19800000).toISOString().slice(0,10);
+function parseWasteCSV(csv){
+  check(typeof csv==='string' && Buffer.byteLength(csv)<=24576,'Choose a CSV up to 24 KB.');
+  const lines=csv.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/);
+  const header=csvLine(lines.shift(),1);
+  check(new Set(header).size===header.length && ['date_ist','dish_id','portions_wasted','waste_reason'].every(k=>header.includes(k)),
+    'Use a WasteWise CSV with date_ist, dish_id, portions_wasted and waste_reason.');
+  const entries=[];
+  let zero=0;
+  const today=localDate(Date.now());
+  for(const [index,line] of lines.entries()){
+    if(!line.trim())continue;
+    const row=index+2,fields=csvLine(line,row);
+    const valid=(ok,msg)=>check(ok,'Row '+row+': '+msg);
+    valid(fields.length===header.length,'column count differs from header.');
+    const get=k=>fields[header.indexOf(k)]??'';
+    const date=get('date_ist'),dish=get('dish_id'),reason=get('waste_reason');
+    const ts=Date.parse(date+'T00:00:00+05:30');
+    valid(/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>='1970-01-01'&&date<=today&&Number.isFinite(ts)&&localDate(ts)===date,'invalid or future date.');
+    const item=MENU.find(m=>m.id===dish);
+    valid(item&&(!get('dish_name')||get('dish_name')===item.name),'check dish ID and name.');
+    valid(/^\d{1,3}$/.test(get('portions_wasted')),'portions must be 0–999.');
+    const qty=Number(get('portions_wasted'));
+    if(!qty){zero++;continue}
+    valid(reasons.includes(reason),'unknown waste reason.');
+    const paise=value=>{
+      valid(/^\d{1,9}(?:\.\d{1,2})?$/.test(value),'invalid rupee amount.');
+      return Math.round(Number(value)*100);
+    };
+    const price=get('unit_cost_inr')?paise(get('unit_cost_inr')):null;
+    valid(price===null||price<=10000000,'unit cost exceeds ₹1,00,000.');
+    if(get('total_cost_inr'))valid(price!==null&&paise(get('total_cost_inr'))===qty*price,'cost total does not match.');
+    entries.push({ts,dish,qty,reason,unitCostPaise:price});
+  }
+  check(entries.length||zero,'The CSV contains no records.');
+  return {entries,zero};
+}
+
 function openStore(filename) {
   const db = new DatabaseSync(filename);
   db.exec(`
@@ -38,6 +89,10 @@ function openStore(filename) {
       qty INTEGER NOT NULL CHECK(qty BETWEEN 1 AND 999), reason TEXT NOT NULL
     );
   `);
+  // Earlier waste entries have unknown cost. Preserve them without guessing a price.
+  if (!db.prepare('PRAGMA table_info(waste)').all().some(c=>c.name==='unitCostPaise')){
+    db.exec('ALTER TABLE waste ADD COLUMN unitCostPaise INTEGER');
+  }
   // Existing orders have no guest claim and remain available to staff.
   if (!db.prepare('PRAGMA table_info(orders)').all().some(c=>c.name==='guest')){
     db.exec('ALTER TABLE orders ADD COLUMN guest TEXT');
@@ -49,7 +104,7 @@ function openStore(filename) {
   const advance = db.prepare('UPDATE orders SET status=? WHERE id=? AND status=?');
   const stock=inventory(db);
   const lookup = db.prepare('SELECT status,details FROM orders WHERE id=?');
-  const discard = db.prepare('INSERT INTO waste(ts,dish,qty,reason) VALUES (?,?,?,?)');
+  const discard = db.prepare('INSERT INTO waste(ts,dish,qty,reason,unitCostPaise) VALUES (?,?,?,?,?)');
   const history = db.prepare('SELECT * FROM orders ORDER BY ts,rowid');
   const waste = db.prepare('SELECT * FROM waste ORDER BY ts,id');
   const active = db.prepare("SELECT * FROM orders WHERE status!='DELIVERED' ORDER BY ts,rowid");
@@ -87,9 +142,36 @@ function openStore(filename) {
         return true;
       });
     },
-    log({dish,qty,reason} = {}) {
+    log({dish,qty,reason,unitCostPaise=null} = {}) {
       check(MENU.some(m=>m.id===dish) && validQty(qty,999) && reasons.includes(reason),'Check dish, portions and reason.');
-      discard.run(Date.now(),dish,qty,reason);
+      check(unitCostPaise===null||(Number.isInteger(unitCostPaise)&&unitCostPaise>=0&&unitCostPaise<=10000000),
+        'Enter a cost between ₹0 and ₹1,00,000 per portion.');
+      discard.run(Date.now(),dish,qty,reason,unitCostPaise);
+    },
+    importWaste(csv,previewId){
+      const {entries,zero}=parseWasteCSV(csv);
+      return stock.atomic(()=>{
+        // Match occurrences individually, including repeated identical events in one export.
+        const key=e=>[localDate(e.ts),e.dish,e.qty,e.reason].join('|');
+        const counts=new Map();
+        for(const e of waste.all())counts.set(key(e),(counts.get(key(e))||0)+1);
+        const additions=entries.filter(e=>{
+          const k=key(e),left=counts.get(k)||0;
+          if(!left)return true;
+          counts.set(k,left-1);
+          return false;
+        });
+        const id=digest(JSON.stringify([csv,additions]));
+        if(previewId!==undefined){
+          check(id===previewId,'The waste log changed. Choose the file again to refresh the preview.',409);
+          for(const e of additions)discard.run(e.ts,e.dish,e.qty,e.reason,e.unitCostPaise);
+        }
+        const dates=additions.map(e=>localDate(e.ts)).sort();
+        return {previewId:id,added:additions.length,duplicates:entries.length-additions.length,zero,
+          from:dates[0],to:dates.at(-1),portions:additions.reduce((s,e)=>s+e.qty,0),
+          unknown:additions.reduce((s,e)=>s+(e.unitCostPaise===null?e.qty:0),0),
+          cost:additions.reduce((s,e)=>s+e.qty*(e.unitCostPaise??0),0)};
+      });
     },
     snapshot: () => ({ menu:MENU, orders:history.all().map(unpack), waste:waste.all() }),
     forView(role,guest) {
@@ -97,6 +179,7 @@ function openStore(filename) {
         const snapshot={role,...this.snapshot(),inventory:stock.overview()};
         const now=Date.now();
         snapshot.plan=forecast(snapshot,now);
+        snapshot.tips=recommendations(snapshot,now);
         snapshot.examplePlan=example(MENU,snapshot.inventory.recipes,now);
         return snapshot;
       }
@@ -169,6 +252,12 @@ function installRoutes(app,store,io){
     io.emit('service:changed');
     res.json({ok:true,item});
   });
+  app.post('/api/waste/import',requireRole('owner'),(req,res)=>{
+    const {csv,previewId}=req.body||{};
+    const report=store.importWaste(csv,previewId);
+    if(previewId!==undefined&&report.added)io.emit('service:changed');
+    res.json(report);
+  });
   app.post('/api/waste',requireRole('owner'),(req,res)=>{
     store.log(req.body||{});
     io.emit('service:changed');
@@ -190,6 +279,7 @@ function start() {
       res.json({ok:true});
     }catch{res.sendStatus(503)}
   });
+  app.use('/api/waste/import',express.json({limit:'160kb'}));
   app.use(express.json({limit:'32kb'}));
   app.get(['/', '/index.html', '/owner.html', '/kitchen.html', '/waiter.html'], (req,res)=>{
     res.sendFile(path.join(__dirname,'wastewise.html'));
