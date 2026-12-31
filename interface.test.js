@@ -152,9 +152,18 @@ test('guest cart → kitchen → waiter → owner, waste entry and sign out',asy
   await click({stock:'milk'});
   field('#stockKind').value='count';
   field('#stockQty').value='500';
+  field('#stockExpiry').value='2020-01-01';
   field('#minimum').value='600';
   await submit('stock');
   assert.match(screen(),/500 ml/);
+  assert.match(screen(),/Expired/);
+  assert.match(screen(),/Expiry watch/);
+  await click({overview:''});
+  assert.match(screen(),/1 expiry alert/);
+  await click({inventory:''});
+  await click({stock:'milk'});
+  field('#stockExpiry').value='';
+  await submit('stock');
   assert.match(screen(),/Low stock/);
   await click({overview:''});
   assert.match(screen(),/Inventory · 1 low/);

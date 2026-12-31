@@ -24,7 +24,7 @@ async function main(){
     await once(server,'listening');
     const base='http://127.0.0.1:'+server.address().port;
     assert.equal((await fetch(base+'/healthz')).status,200);
-    browser=await chromium.launch({headless:true});
+    browser=await chromium.launch({headless:true,channel:process.env.WW_BROWSER_CHANNEL});
     const errors=[];
     const results=fs.mkdtempSync(path.join(os.tmpdir(),'ww-screens-'));
     async function open(route,width=1280){
@@ -56,9 +56,13 @@ async function main(){
     await owner.locator('[data-inventory]').click();
     await owner.locator('[data-stock="milk"]').click();
     await owner.locator('#stockQty').fill('1000');
+    const tomorrow=new Date(Date.now()+19800000+86400000).toISOString().slice(0,10);
+    await owner.locator('#stockExpiry').fill(tomorrow);
     await owner.locator('#minimum').fill('850');
     await owner.locator('#confirm').click();
     await owner.locator('.stockrow').filter({hasText:'Milk'}).getByText('1,000 ml',{exact:true}).waitFor();
+    await owner.getByText('Due soon',{exact:true}).waitFor();
+    await check(owner,'owner-expiry');
     await customer.getByRole('button',{name:'Add Margherita Pizza',exact:true}).click();
     await customer.getByRole('button',{name:'Add Cold Coffee',exact:true}).click();
     await customer.locator('#table').fill('12');

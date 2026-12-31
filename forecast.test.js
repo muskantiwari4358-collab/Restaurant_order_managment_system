@@ -91,3 +91,11 @@ test('SQLite history feeds the real owner plan and stock check, independently of
   assert.deepEqual(examplePlan.needs,[]);
   assert.equal(db.forView('owner').inventory.items.find(x=>x.id==='milk').balance,1000);
 });
+
+test('tomorrow excludes batches dated today or earlier in India',()=>{
+  const s=sample(28);
+  s.inventory.items[0].lots=[
+    {expiry:'2026-12-30',qty:100},{expiry:'2026-12-31',qty:300},{expiry:'2027-01-01',qty:850}
+  ];
+  assert.equal(forecast(s,now).needs[0].short,1150);
+});

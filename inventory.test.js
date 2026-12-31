@@ -67,3 +67,42 @@ test('failed stock write rolls back both ticket and every ingredient',t=>{
   assert.equal(item(db,'milk').balance,1000);
   assert.equal(inventory(db).events.length,1);
 });
+
+test('dated stock persists, prep skips expired batches and discard clears them first',t=>{
+  const {db,path}=fixture(t);
+  const adjust=(kind,qty,expiry)=>db.adjust({id:'milk',kind,qty,expiry,minimum:20,version:item(db,'milk').version});
+  adjust('count',400,'2001-01-01');
+  adjust('receive',300,'2099-04-01');
+  adjust('receive',100,'2099-02-01');
+  adjust('receive',50,'2099-02-01');
+  const ticket=db.place({table:2,items:[{id:'d3',qty:1}]});
+  db.move(ticket.id,'PREPARED');
+  const second=openStore(path);
+  try{
+    const stock=item(second,'milk');
+    assert.equal(stock.balance,650);
+    assert.equal(stock.expired,400);
+    assert.deepEqual(stock.lots.map(b=>[b.expiry,b.qty]),[['2001-01-01',400],['2099-04-01',250]]);
+  }finally{second.close()}
+  const next=db.place({table:1,items:[{id:'d3',qty:2}]});
+  assert.throws(()=>db.move(next.id,'PREPARED'),{status:409});
+  assert.equal(item(db,'milk').balance,650);
+  adjust('discard',400);
+  assert.equal(item(db,'milk').expired,0);
+  adjust('receive',150);
+  db.move(next.id,'PREPARED');
+  assert.equal(item(db,'milk').balance,0);
+  assert.deepEqual(item(db,'milk').lots,[]);
+});
+
+test('invalid expiry dates leave previous batches intact and recount replaces them',t=>{
+  const {db}=fixture(t);
+  const count=expiry=>db.adjust({id:'milk',qty:50,kind:'count',minimum:10,version:item(db,'milk').version,expiry});
+  count('2028-02-29');
+  for(const bad of ['2027-02-29','2027-13-01','01/02/2027',{},null]){
+    assert.throws(()=>count(bad),{status:400});
+  }
+  assert.equal(item(db,'milk').lots[0].expiry,'2028-02-29');
+  count('');
+  assert.deepEqual(item(db,'milk').lots,[]);
+});

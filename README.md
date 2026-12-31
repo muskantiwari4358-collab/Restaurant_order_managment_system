@@ -43,6 +43,15 @@ The recipe guide uses **example quantities** for all seven dishes. Edit the reci
 
 The waste log counts discarded finished portions and never deducts ingredients a second time. For extra batches made outside the ticket system, record any untracked ingredient usage through a physical recount. Use **Discard raw ingredients** for spoilage before preparation.
 
+## Expiry watch
+
+In **Owner → Inventory**, enter a use-by date with a count or receipt. Each receipt adds a batch. A physical count replaces all batches for that ingredient. For multiple dates, count the first batch and receive each remaining batch separately. Existing balances stay undated until updated.
+
+- Try counting 500 ml of milk dated today and receiving 300 ml dated tomorrow. Both appear in Expiry watch. A cold coffee uses 200 ml from today's batch first. Tomorrow's plan considers only the 300 ml dated tomorrow.
+- Dates use the India calendar. Alerts cover overdue batches, today and the following two days. Undated stock is assumed available but has no expiry alert. Check labels and actual stock before preparation.
+- Preparation skips expired batches and consumes the earliest remaining dates before undated stock. If the order would need expired stock, preparation pauses for an owner check. The ticket stays open.
+- Discard removes the earliest dates first, including overdue batches. Log physical disposal explicitly. For a different disposal order, recount the remaining batches.
+
 ## Tomorrow’s demand forecast
 
 Open **Owner → Forecast**. Choose **View sample forecast** to explore 42 simulated service days without inserting any data or using real stock balances. Use **Return to café data** to switch back. The planner is read-only.
@@ -82,7 +91,7 @@ Use JSON for POST bodies. Staff requests include the session token as an Authori
 | POST | /api/order | Place a ticket for table 1–99 using menu IDs and quantities 1–99 |
 | POST | /api/order/:id/prepared | Kitchen marks a ticket prepared |
 | POST | /api/order/:id/delivered | Waiter records delivery |
-| POST | /api/inventory | Owner updates an ingredient using id, kind (count, receive or discard), qty, minimum and current version. Stale entries return 409. |
+| POST | /api/inventory | Owner updates an ingredient using id, kind (count, receive or discard), qty, minimum and current version. Optional expiry uses YYYY-MM-DD on counts and receipts. Stale entries return 409. |
 | POST | /api/waste | Owner logs a dish ID, quantity 1–999 and reason |
 
 ## Testing

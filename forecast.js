@@ -77,7 +77,8 @@ function forecast(snapshot,now=Date.now()){
   }
   result.needs=items.filter(i=>requirements.get(i.id)>0).map(i=>{
     const required=requirements.get(i.id);
-    const short=i.balance===null||i.balance<0?null:Math.max(0,required-i.balance);
+    const unavailable=(i.lots||[]).reduce((sum,b)=>sum+(b.expiry<iso(target)?b.qty:0),0);
+    const short=i.balance===null||i.balance<0?null:Math.max(0,required-i.balance+unavailable);
     return {id:i.id,required,short};
   });
   return result;
