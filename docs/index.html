@@ -21,6 +21,11 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .stockrow button{padding:9px 11px}.stockSide .row{flex-wrap:wrap}.stockSide .rank{margin-top:10px}
 @media(max-width:520px){.stockrow{grid-template-columns:1fr 1fr;gap:8px}.stockrow button{grid-column:span 2}.stockrow div:nth-child(2){text-align:right}}
 .planSwitch{flex-wrap:wrap;background:#eaf1e6;border-radius:14px;padding:12px 18px}
+.replay{margin-top:10px;font-size:14px}
+.replay summary{cursor:pointer;color:var(--green,#154f40);font-weight:650}
+.replay table{width:100%;margin:10px 0;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.replay th,.replay td{padding:6px 2px;border-bottom:1px solid var(--line);text-align:right}
+.replay tr>:first-child{text-align:left}
 .forecastRow{padding:16px 0;border-bottom:1px solid var(--line)}
 .forecastRow .line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:7px}
 .forecastRow:last-child{border:0}.servings{text-align:right;min-width:74px}
@@ -225,6 +230,29 @@ function evaluate(series){
   return {ridge:mean(errors.map(e=>e.ridge)),baseline:mean(errors.map(e=>e.baseline))};
 }
 
+function chooseMethod(scores){
+  return scores.ridge<scores.baseline?'ridge':'baseline';
+}
+
+// Replay the full selection procedure at each historical cutoff. The actual
+// sale is used for scoring only, never for choosing that day's method.
+function backtest(series){
+  const days=[];
+  for(const obs of series.slice(-7)){
+    const train=series.filter(x=>x.day<obs.day-1);
+    if(train.length<MIN_DAYS || obs.day-1-train.at(-1).day>7 ||
+       train.filter(x=>x.qty>0).length<3)continue;
+    const fit=predict(train,obs.day);
+    if(fit.matches<2)continue;
+    const method=chooseMethod(evaluate(train));
+    days.push({date:iso(obs.day),actual:obs.qty,method,
+      predicted:Math.round(fit[method]),average:Math.round(fit.baseline)});
+  }
+  if(!days.length)return null;
+  const error=key=>mean(days.map(d=>Math.abs(d[key]-d.actual)));
+  return {days,mae:error('predicted'),baselineMae:error('average')};
+}
+
 function forecast(snapshot,now=Date.now()){
   const today=dateIndex(now), target=today+1;
   const days=new Map(),known=new Set(snapshot.menu.map(m=>m.id));
@@ -262,12 +290,12 @@ function forecast(snapshot,now=Date.now()){
       continue;
     }
     const scores=evaluate(series);
-    const method=scores.ridge<scores.baseline?'ridge':'baseline';
+    const method=chooseMethod(scores);
     const fit=predict(series,target);
     const portions=Math.round(fit[method]);
     // Overproduction is a batching cue, not evidence of lower demand.
     const hold=over?Math.min(Math.floor(portions/4),Math.ceil(over/7)):0;
-    result.rows.push({id:dish.id,portions,over,hold,method,scores,soldDays,
+    result.rows.push({id:dish.id,portions,over,hold,method,scores,soldDays,backtest:backtest(series),
       recent:series.slice(-7).map(x=>({date:iso(x.day),qty:x.qty}))});
     for(const [id,units] of Object.entries(recipes[dish.id]||{})){
       requirements.set(id,(requirements.get(id)||0)+units*portions);
@@ -546,6 +574,15 @@ function prepPlan(){
  const goods=Object.fromEntries(data.inventory.items.map(i=>[i.id,i]));
  const ready=plan.rows.filter(x=>x.portions!==null);
  const total=ready.reduce((n,x)=>n+x.portions,0);
+ function accuracy(test){
+   if(!test)return '<p class="sub">Past forecast checks need more eligible sales history.</p>';
+   const rows=test.days.map(d=>'<tr><th scope="row">'+d.date.slice(5)+'</th><td>'+
+     (d.method==='ridge'?'Weekday':'Average')+'</td><td>'+d.predicted+'</td><td>'+d.actual+'</td></tr>').join('');
+   return '<details class="replay"><summary>Past forecasts · '+test.days.length+' day'+(test.days.length===1?'':'s')+'</summary>'+
+     '<p class="sub">Average miss in portions per day</p><b>Planner '+test.mae.toFixed(2)+' · Simple average '+test.baselineMae.toFixed(2)+'</b>'+
+     '<table><thead><tr><th>MM-DD</th><th>Model</th><th>Plan</th><th>Sold</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+     '<small>Each plan was recreated using only data available two days before the sale. Lower average error is better.</small></details>';
+ }
  const dishes=plan.rows.map(r=>{
    if(r.portions===null)return '<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">Sold on '+r.soldDays+' days. At least three are needed.</p></div>';
    const high=Math.max(1,...r.recent.map(p=>p.qty));
@@ -555,7 +592,7 @@ function prepPlan(){
      (r.method==='ridge'?'Weekday regression':'7-day average')+'</small></div>'+
      '<div class="miniTrend" role="img" aria-label="Last seven service days, oldest first: '+history+'">'+bars+'</div>'+
      '<div class="servings"><strong>'+r.portions+'</strong><small>portions</small></div></div>'+
-     '<small>Average error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small></div>';
+     '<small>Model selection error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small>'+accuracy(r.backtest)+'</div>';
  }).join('');
  const advice=plan.rows.filter(r=>r.over>0).map(r=>'<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">'+r.over+
    ' extra portions logged in the past week. '+(r.hold?'Start with '+(r.portions-r.hold)+' and make the remaining '+r.hold+' as orders arrive.':'Review batch sizes before prepping more.')+'</p></div>').join('');
