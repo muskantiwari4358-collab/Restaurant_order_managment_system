@@ -75,3 +75,14 @@ test('sample CSV preview is read-only, rejects stale imports and skips duplicate
   assert.equal(importCSV(csv).duplicates, 1);
   assert.equal(state.waste.length, before + 1);
 });
+
+test('forecast comparisons show errors and dates for each dish in both samples', async () => {
+  const {click,screen}=openDemo();
+  for (const plan of ['live','example']) {
+    await click({plan});
+    assert.equal((screen().match(/class="score"/g)||[]).length,7);
+    assert.equal((screen().match(/was closer by|Both methods had the same error/g)||[]).length,7);
+    assert.match(screen(),/<th scope="row">\d{1,2} [A-Za-z]+<\/th>/);
+    assert.doesNotMatch(screen(),/NaN|Invalid Date/);
+  }
+});
