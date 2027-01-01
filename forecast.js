@@ -13,7 +13,9 @@ function predict(history,day){
   const center=mean(history.map(x=>x.qty));
   const same=history.filter(x=>x.day%7===day%7);
   const effect=same.reduce((sum,x)=>sum+x.qty-center,0)/(same.length+2);
-  return {ridge:center+effect,baseline:mean(history.slice(-7).map(x=>x.qty)),matches:same.length};
+  // Revert to regularization when the weekday has fewer than three samples.
+  const seasonal=same.length>=3?mean(same.map(x=>x.qty)):center+effect;
+  return {seasonal,ridge:center+effect,baseline:mean(history.slice(-7).map(x=>x.qty)),matches:same.length};
 }
 
 // On each validation date, simulate forecasting tomorrow with yesterday
@@ -22,13 +24,14 @@ function evaluate(series){
   const errors=series.slice(-7).map(obs=>{
     const train=series.filter(x=>x.day<obs.day-1);
     const fit=predict(train,obs.day);
-    return {ridge:Math.abs(fit.ridge-obs.qty),baseline:Math.abs(fit.baseline-obs.qty)};
+    return {seasonal:Math.abs(fit.seasonal-obs.qty),ridge:Math.abs(fit.ridge-obs.qty),baseline:Math.abs(fit.baseline-obs.qty)};
   });
-  return {ridge:mean(errors.map(e=>e.ridge)),baseline:mean(errors.map(e=>e.baseline))};
+  return {seasonal:mean(errors.map(e=>e.seasonal)),ridge:mean(errors.map(e=>e.ridge)),baseline:mean(errors.map(e=>e.baseline))};
 }
 
-function chooseMethod(scores){
-  return scores.ridge<scores.baseline?'ridge':'baseline';
+function chooseMethod(scores,matches){
+  const best=scores.ridge<scores.baseline?'ridge':'baseline';
+  return matches>=3 && scores.seasonal<scores[best]?'seasonal':best;
 }
 
 // Replay the full selection procedure at each historical cutoff. The actual
@@ -41,7 +44,7 @@ function backtest(series){
        train.filter(x=>x.qty>0).length<3)continue;
     const fit=predict(train,obs.day);
     if(fit.matches<2)continue;
-    const method=chooseMethod(evaluate(train));
+    const method=chooseMethod(evaluate(train),fit.matches);
     days.push({date:iso(obs.day),actual:obs.qty,method,
       predicted:Math.round(fit[method]),average:Math.round(fit.baseline)});
   }
@@ -87,8 +90,8 @@ function forecast(snapshot,now=Date.now()){
       continue;
     }
     const scores=evaluate(series);
-    const method=chooseMethod(scores);
     const fit=predict(series,target);
+    const method=chooseMethod(scores,fit.matches);
     const portions=Math.round(fit[method]);
     // Overproduction is a batching cue, not evidence of lower demand.
     const hold=over?Math.min(Math.floor(portions/4),Math.ceil(over/7)):0;

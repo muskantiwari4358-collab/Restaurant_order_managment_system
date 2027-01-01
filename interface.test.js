@@ -269,3 +269,25 @@ test('sample data skips zero rows, preserves unknown costs and rejects invalid f
   assert.equal(db.snapshot().orders.length,0);
   assert.equal(db.forView('owner').inventory.events.length,0);
 });
+
+test('daily summaries use order date in India, delivered sales and partial waste costs',()=>{
+ const midnight=Date.parse('2027-01-01T00:00:00+05:30'),day=86400000;
+ for(const file of ['wastewise.html','docs/index.html']){
+   const html=readFileSync(path.join(__dirname,file),'utf8');
+   const code=html.slice(html.indexOf('const serviceDay='),html.indexOf('function downloadDaily('));
+   const {dailyCSV,serviceDay}=vm.runInNewContext(code+';({dailyCSV,serviceDay})');
+   const order={state:2,ts:midnight,items:[[0,1],[6,2]],total:487,table:'private'};
+   const orders=[order,{...order,state:1},{...order,ts:midnight+day},{...order,ts:midnight-28*day}];
+   const waste=[[0,2,'Returned',3245,midnight],[1,1,'Expired',null,midnight],
+     [2,2,'Expired',null,midnight-1],[3,1,'Spillage',0,midnight-2*day]];
+   for(const days of [7,28]){
+     const csv=dailyCSV(orders,waste,serviceDay(midnight),days);
+     const rows=csv.trim().split('\r\n');
+     assert.equal(rows.length,days+1);
+     assert.equal(rows.at(-1),'2027-01-01,1,3,487.00,3,64.90,1');
+     assert.equal(rows.at(-2),'2026-12-31,0,0,0.00,2,,2');
+     assert.equal(rows.at(-3),'2026-12-30,0,0,0.00,1,0.00,0');
+     assert.doesNotMatch(csv,/private/);
+   }
+ }
+});

@@ -23,6 +23,14 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .planSwitch{flex-wrap:wrap;background:#eaf1e6;border-radius:14px;padding:12px 18px}
 .replay{margin-top:10px;font-size:14px}
 .replay summary{cursor:pointer;color:var(--green,#154f40);font-weight:650}
+.comparison{display:flex;gap:14px;margin:14px 0 6px;font-size:12px;font-weight:600}
+.comparison span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px;background:#176652}
+.comparison span+span:before{background:#cb6725}
+.pairs{display:flex;height:125px;margin:8px 0 27px;border-bottom:1px solid #a8bcb5;background:repeating-linear-gradient(to top,transparent 0 30px,#dde7df 30px 31px)}
+.pair{position:relative;flex:1;display:flex;align-items:end;justify-content:center;gap:2px}
+.pair i{background:#176652;width:34%;max-width:20px;border-radius:3px 3px 0 0}
+.pair i+i{background:#cb6725}
+.pair span{position:absolute;top:100%;padding-top:4px;font-size:11px;font-variant-numeric:tabular-nums}
 .replay table{width:100%;margin:10px 0;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .replay th,.replay td{padding:6px 2px;border-bottom:1px solid var(--line);text-align:right}
 .replay tr>:first-child{text-align:left}
@@ -57,7 +65,11 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 @media(max-width:1020px){.title:has(.ownerTools){flex-direction:column;align-items:stretch;gap:13px}.ownerTools{justify-content:flex-start}}
 @media(max-width:630px){
  .ownerTools{display:grid;grid-template-columns:1fr 1fr}.ownerTools [data-inventory]{grid-row:2;grid-column:1/-1}
- .ownerTools button,.trend .tools button,.ticketFilters button{min-height:40px}
+ .trend [data-daily]{grid-column:1/-1}
+ .comparison{flex-wrap:wrap;gap:5px 12px}
+ .forecastRow .line>div:first-child{min-width:0;overflow-wrap:anywhere}
+ .replay summary{padding:12px 0}
+ .ownerTools button,.trend .tools button,.ticketFilters button{min-height:44px}
  .trend .tools,.ticketFilters{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .activity .ticket{grid-template-columns:44px minmax(0,1fr) auto;align-items:start}
  .activity .ticket>div:nth-child(2){grid-row:span 2}.activity .ticket .price{display:block;grid-column:3;align-self:start}
@@ -269,10 +281,16 @@ function prepPlan(){
  const total=ready.reduce((n,x)=>n+x.portions,0);
  function accuracy(test){
    if(!test)return '<p class="sub">Past forecast checks need more eligible sales history.</p>';
+   const peak=Math.max(1,...test.days.map(d=>Math.max(d.predicted,d.actual)));
+   const bars=test.days.map(d=>'<div class="pair" title="'+d.date+' · Plan '+d.predicted+' · Sold '+d.actual+'">'+
+     '<i style="height:'+100*d.predicted/peak+'%"></i><i style="height:'+100*d.actual/peak+'%"></i>'+
+     '<span>'+d.date.slice(8)+'</span></div>').join('');
    const rows=test.days.map(d=>'<tr><th scope="row">'+d.date.slice(5)+'</th><td>'+
-     (d.method==='ridge'?'Weekday':'Average')+'</td><td>'+d.predicted+'</td><td>'+d.actual+'</td></tr>').join('');
+     (d.method==='seasonal'?'Same day':d.method==='ridge'?'Ridge':'Average')+'</td><td>'+d.predicted+'</td><td>'+d.actual+'</td></tr>').join('');
    return '<details class="replay"><summary>Past forecasts · '+test.days.length+' day'+(test.days.length===1?'':'s')+'</summary>'+
      '<p class="sub">Average miss in portions per day</p><b>Planner '+test.mae.toFixed(2)+' · Simple average '+test.baselineMae.toFixed(2)+'</b>'+
+     '<div class="comparison"><span>Planned</span><span>Sold</span>0–'+peak+' portions</div>'+
+     '<div class="pairs" aria-hidden="true">'+bars+'</div>'+
      '<table><thead><tr><th>MM-DD</th><th>Model</th><th>Plan</th><th>Sold</th></tr></thead><tbody>'+rows+'</tbody></table>'+
      '<small>Each plan was recreated using only data available two days before the sale. Lower average error is better.</small></details>';
  }
@@ -282,10 +300,10 @@ function prepPlan(){
    const bars=r.recent.map(p=>'<span title="'+p.date+' · '+p.qty+' portions" style="height:'+Math.max(2,32*p.qty/high)+'px"></span>').join('');
    const history=r.recent.map(p=>p.qty).join(', ');
    return '<div class="forecastRow"><div class="line"><div><h3>'+names[r.id]+'</h3><small>'+
-     (r.method==='ridge'?'Weekday regression':'7-day average')+'</small></div>'+
+     (r.method==='seasonal'?'Same weekday average':r.method==='ridge'?'Weekday regression':'7-day average')+'</small></div>'+
      '<div class="miniTrend" role="img" aria-label="Last seven service days, oldest first: '+history+'">'+bars+'</div>'+
      '<div class="servings"><strong>'+r.portions+'</strong><small>portions</small></div></div>'+
-     '<small>Model selection error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small>'+accuracy(r.backtest)+'</div>';
+     '<small>Model selection error · Same weekday '+r.scores.seasonal.toFixed(2)+' / Ridge '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small>'+accuracy(r.backtest)+'</div>';
  }).join('');
  const advice=plan.rows.filter(r=>r.over>0).map(r=>'<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">'+r.over+
    ' extra portions logged in the past week. '+(r.hold?'Start with '+(r.portions-r.hold)+' and make the remaining '+r.hold+' as orders arrive.':'Review batch sizes before prepping more.')+'</p></div>').join('');
@@ -375,13 +393,47 @@ function chooseWasteCSV(){
  };
  dialog.showModal();
 }
+function dailyCSV(orders,waste,today,days){
+ const start=today-days+1;
+ const rows=Array.from({length:days},(_,i)=>({
+   date:isoDay(start+i),orders:0,sold:0,sales:0,wasted:0,cost:0,missing:0
+ }));
+ const rowFor=ts=>Number.isFinite(ts)?rows[serviceDay(ts)-start]:undefined;
+ for(const o of orders){
+   const row=rowFor(o.ts);
+   if(!row||o.state!==2)continue;
+   row.orders++;
+   row.sales+=Math.round(o.total*100);
+   for(const [,qty] of o.items)row.sold+=qty;
+ }
+ for(const [,qty,,price,ts] of waste){
+   const row=rowFor(ts);
+   if(!row)continue;
+   row.wasted+=qty;
+   if(price==null)row.missing+=qty;
+   else row.cost+=qty*price;
+ }
+ const lines=['date_ist,delivered_orders,portions_sold,sales_inr,portions_wasted,known_waste_cost_inr,unpriced_portions'];
+ for(const r of rows){
+   const cost=r.wasted && r.wasted===r.missing?'':(r.cost/100).toFixed(2);
+   lines.push([r.date,r.orders,r.sold,(r.sales/100).toFixed(2),r.wasted,cost,r.missing].join(','));
+ }
+ return '\uFEFF'+lines.join('\r\n')+'\r\n';
+}
+function downloadDaily(){
+ const today=serviceDay(Date.now());
+ saveCSV(dailyCSV(data.orders,data.waste,today,trendDays),'daily',today-trendDays+1,today);
+}
 function downloadWaste(){
  const r=wastePeriod(data.waste,serviceDay(Date.now()),trendDays);
  if(!r.entries.length)return notify('No entries in this period.');
- const url=URL.createObjectURL(new Blob([wasteCSV(r.entries,catalog)],{type:'text/csv;charset=utf-8'}));
+ saveCSV(wasteCSV(r.entries,catalog),'waste',r.start,r.today);
+}
+function saveCSV(csv,kind,start,end){
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');
  a.href=url;
- a.download='WasteWise-waste-'+isoDay(r.start)+'-to-'+isoDay(r.today)+'.csv';
+ a.download='WasteWise-'+kind+'-'+isoDay(start)+'-to-'+isoDay(end)+'.csv';
  document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
@@ -392,7 +444,7 @@ function wasteTrend(){
  const bars=r.buckets.map(b=>'<div class="wcol"><b>'+b.qty+'</b><i style="height:'+(b.qty?Math.max(4,72*b.qty/peak):2)+'px"></i><span>'+label(b.day)+'</span></div>').join('');
  const controls=[7,28].map(n=>'<button data-period="'+n+'" aria-pressed="'+(n===trendDays)+'">'+n+' days</button>').join('');
  return '<section class="card trend"><div class="line"><h2>Waste trend</h2><div class="tools">'+controls+
-   '<button class="outline" data-export-waste '+(r.qty?'':'disabled')+'>Export CSV</button><button class="outline" data-import-waste>Import CSV</button></div></div>'+
+   '<button class="outline" data-export-waste '+(r.qty?'':'disabled')+'>Export CSV</button><button class="outline" data-import-waste>Import CSV</button><button class="primary" data-daily>Daily report · '+trendDays+' days ↓</button></div></div>'+
    '<div class="wgrid"><div><strong>'+r.qty+(r.qty===1?' portion':' portions')+'</strong>'+
    '<div>Previous '+trendDays+' days · '+r.previous+'</div><div>Recorded cost · '+(r.missing===r.qty?'—':money(r.cost))+'</div>'+
    '<small>'+(r.missing?r.missing+' without cost · ':'')+label(r.start)+' – '+label(r.today)+' IST</small></div>'+
@@ -593,6 +645,7 @@ document.addEventListener('click',async e=>{
    if(d.advice==='forecast'){planMode='live';render();window.scrollTo(0,0);return}
    if(d.advice==='trend'){$('.trend').scrollIntoView({block:'center'});return}
    if('importWaste'in d)return chooseWasteCSV();
+   if('daily'in d)return downloadDaily();
    if('exportWaste'in d)return downloadWaste();
    if('period'in d){trendDays=d.period==='28'?28:7;render();return}
  }

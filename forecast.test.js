@@ -42,9 +42,10 @@ test('flat sales use the simple average, unknown stock stays unknown and sparse 
 test('repeated weekday peaks favour the weekday model; incomplete and future sales are excluded',()=>{
   const s=sample(42,i=>i%7===6?30:5);
   const plan=forecast(s,now);
-  assert.equal(plan.rows[0].method,'ridge');
+  assert.equal(plan.rows[0].method,'seasonal');
+  assert.ok(plan.rows[0].scores.seasonal<plan.rows[0].scores.ridge);
   assert.ok(plan.rows[0].scores.ridge<plan.rows[0].scores.baseline);
-  assert.equal(plan.rows[0].portions,25);
+  assert.equal(plan.rows[0].portions,30);
   s.orders.push(order(now,99),order(now+DAY,99),order(now-DAY,99,'PREPARED'));
   assert.deepEqual(forecast(s,now),plan);
 });
@@ -152,6 +153,15 @@ test('historical replay chooses models before seeing actual or intervening sales
 test('weekday peaks outperform the average on held-out service days',()=>{
   const replay=forecast(sample(42,i=>i%7===6?30:5),now).rows[0].backtest;
   assert.ok(replay.mae<replay.baselineMae);
-  assert.ok(replay.days.every(d=>d.method==='ridge'));
+  assert.ok(replay.days.every(d=>d.method==='seasonal'));
+  assert.equal(replay.mae,0);
   assert.equal(replay.days.at(-1).date,'2026-12-30');
+});
+
+test('two matching weekdays keep the regularized weekday estimate',()=>{
+  const s=sample(42,i=>i%7===6?30:5);
+  s.orders=s.orders.filter((o,i)=>(i+1)%7!==6 || i<14);
+  const row=forecast(s,now).rows[0];
+  assert.equal(row.method,'ridge');
+  assert.ok(row.portions<30 && row.portions>5);
 });

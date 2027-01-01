@@ -34,6 +34,9 @@ test('sample ticket moves through all four stations and resets in a new tab', as
   await click({plan: 'live'});
   assert.match(screen(), /Ingredient check/);
   assert.match(screen(), /Past forecasts · 7 days/);
+  assert.match(screen(), /class="comparison"><span>Planned<\/span><span>Sold/);
+  assert.equal((screen().match(/class="pair"/g)||[]).length,49);
+  assert.doesNotMatch(screen(), /height:(NaN|Infinity)/);
   assert.match(screen(), /Average miss in portions per day/);
   await click({overview: ''});
   await click({inventory: ''});

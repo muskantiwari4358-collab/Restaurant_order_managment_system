@@ -2,6 +2,12 @@
 
 WasteWise connects customer ordering, kitchen prep, delivery and waste tracking. The owner can see delivered sales, open orders, top dishes and discarded portions. The same SQLite file holds orders, waste entries and staff key digests.
 
+[Open the interactive demo](https://muskantiwari4358-collab.github.io/Restaurant_order_managment_system/) · [Forecasting method](#tomorrows-demand-forecast) · [Run locally](#first-run)
+
+The hosted demo uses simulated orders and resets on reload. Run the Node.js app for shared live tickets, authenticated staff stations and persistent SQLite storage.
+
+**Quick tour** — In Owner, open Forecast and expand Past forecasts for a dish. Green bars show reconstructed plans, orange bars show sales. Return to the overview, choose 7 or 28 days under Waste trend and select Daily report to download a CSV.
+
 ## Try the demo offline
 
 Download the project ZIP from the `wastewise-dev` branch, unzip it and double-click [docs/index.html](docs/index.html). The sample café opens in a browser without Node.js or staff keys. Use sample data only. Refresh to reset the café.
@@ -72,9 +78,9 @@ Open **Owner → Forecast**. Choose **View sample forecast** to explore 42 simul
 
 - The server groups delivered quantities by order date in India time, excluding today. It looks back 56 calendar days. A day with at least one valid sale counts as a service day. Missing dishes on those days count as zero. Days without recorded sales are treated as unknown.
 - Estimates need 21 service days, at least two matching tomorrow’s weekday and sales within the last week. Each dish must have sales on three or more days. The estimates assume the café opens tomorrow.
-- **forecast.js** compares a seven-service-day moving average with ridge regression on weekday indicators. The regression shrinks weekday deviations toward the overall average using a penalty of two. It is implemented in JavaScript with no external model service.
-- For each of the latest seven service days, the historical check predicts that day using only earlier records through two days before it. This mirrors the gap between yesterday’s complete sales and tomorrow’s forecast. The method with lower mean absolute error in portions wins for each dish. Ties use the moving average. These are model selection scores, not an independent accuracy estimate.
-- Expand **Past forecasts** to compare rounded plans with actual sales. For each of the last seven service days, the replay selects and fits the model again using only history through two days earlier inside the current 56-day window. It skips days without enough history and compares mean absolute error against the rounded seven-service-day average on the same dates. These are reconstructed estimates, not archived predictions.
+- **forecast.js** compares a seven-service-day moving average, weekday ridge regression and a same-weekday average. The last method requires three matching dates and falls back to ridge on sparse validation days. The regression shrinks weekday deviations toward the overall average using a penalty of two. It is implemented in JavaScript with no external model service.
+- For each of the latest seven service days, the historical check predicts that day using only earlier records through two days before it. This mirrors the gap between yesterday’s complete sales and tomorrow’s forecast. The method with lower mean absolute error in portions wins for each dish. Ties prefer the moving average, then ridge. These are model selection scores, not an independent accuracy estimate.
+- Expand **Past forecasts** to compare rounded plans with actual sales in paired green and orange bars. The table below shows exact quantities and dates. For each of the last seven service days, the replay selects and fits the model again using only history through two days earlier inside the current 56-day window. It skips days without enough history and compares mean absolute error against the rounded seven-service-day average on the same dates. These are reconstructed estimates, not archived predictions.
 - Recent overproduction suggests holding back part of a batch for later preparation. The suggested holdback is one seventh of the past week's excess, rounded up and capped at a quarter of forecast portions, rounded down. This rule does not change predicted sales.
 - Recipe quantities are summed across forecasted dishes and compared with current inventory. Example recipes, unknown counts, pending orders, stockouts, promotions and staffing can affect the plan. Review quantities before buying ingredients. No order, waste entry or stock movement is created automatically.
 
@@ -160,6 +166,8 @@ Muskan Tiwari
 ## Waste trend and CSV export
 
 From the owner overview, select **7 days** for daily bars or **28 days** for four weekly bars. The report includes today so far in India and compares portions with the previous period of the same length. Days without entries show zero logged portions. The report covers discarded prepared dishes only.
+
+**Daily report** downloads one row per India calendar date through today so far. It counts delivered tickets by order creation date, portions sold, revenue, discarded portions, known waste cost and portions with missing costs. A blank cost means all waste that day was unpriced. This summary excludes customer details and cannot be imported as a waste log.
 
 **Export CSV** saves the selected period, one row per waste entry. Open the UTF-8 CSV in Excel. Dates use India time and costs are in rupees. Missing costs are blank, while reported zero costs appear as 0.00. The all-time waste ranking below the chart is independent of the date selector.
 
