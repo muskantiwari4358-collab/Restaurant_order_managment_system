@@ -131,3 +131,27 @@ test('review uses only seven complete India days and does not invent forecasts',
   assert.equal(tips.length,1);
   assert.match(tips[0].detail,/Returned · 5 portions/);
 });
+
+test('historical replay chooses models before seeing actual or intervening sales',()=>{
+  const replay=s=>forecast(s,now).rows[0].backtest;
+  const flat=replay(sample(35));
+  assert.equal(flat.days.length,7);
+  assert.equal(flat.mae,0);
+  assert.equal(flat.baselineMae,0);
+  const spike=replay(sample(35,i=>i<=2?80:10));
+  assert.equal(spike.mae,20);
+  assert.equal(spike.baselineMae,20);
+  for(const d of spike.days){
+    assert.equal(d.predicted,10);
+    assert.equal(d.method,'baseline');
+  }
+  assert.equal(replay(sample(21)),null);
+  assert.equal(replay(sample(23)).days.length,1);
+});
+
+test('weekday peaks outperform the average on held-out service days',()=>{
+  const replay=forecast(sample(42,i=>i%7===6?30:5),now).rows[0].backtest;
+  assert.ok(replay.mae<replay.baselineMae);
+  assert.ok(replay.days.every(d=>d.method==='ridge'));
+  assert.equal(replay.days.at(-1).date,'2026-12-30');
+});

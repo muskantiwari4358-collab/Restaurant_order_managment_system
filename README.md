@@ -2,6 +2,12 @@
 
 WasteWise connects customer ordering, kitchen prep, delivery and waste tracking. The owner can see delivered sales, open orders, top dishes and discarded portions. The same SQLite file holds orders, waste entries and staff key digests.
 
+## Try the demo offline
+
+Download the project ZIP from the `wastewise-dev` branch, unzip it and double-click [docs/index.html](docs/index.html). The sample café opens in a browser without Node.js or staff keys. Use sample data only. Refresh to reset the café.
+
+In one tab, switch to Customer and order a Margherita Pizza and a Cold Coffee. Find your ticket number in Kitchen and mark it prepared. In Waiter, deliver the same ticket. Return to Owner to see ₹368 in additional sales. Preparing the order uses 200 ml of milk, and delivery leaves the stock unchanged.
+
 ## First run
 
 Use Node.js 24 or later with npm. From the project directory on the wastewise-dev branch, run the following commands.
@@ -68,6 +74,7 @@ Open **Owner → Forecast**. Choose **View sample forecast** to explore 42 simul
 - Estimates need 21 service days, at least two matching tomorrow’s weekday and sales within the last week. Each dish must have sales on three or more days. The estimates assume the café opens tomorrow.
 - **forecast.js** compares a seven-service-day moving average with ridge regression on weekday indicators. The regression shrinks weekday deviations toward the overall average using a penalty of two. It is implemented in JavaScript with no external model service.
 - For each of the latest seven service days, the historical check predicts that day using only earlier records through two days before it. This mirrors the gap between yesterday’s complete sales and tomorrow’s forecast. The method with lower mean absolute error in portions wins for each dish. Ties use the moving average. These are model selection scores, not an independent accuracy estimate.
+- Expand **Past forecasts** to compare rounded plans with actual sales. For each of the last seven service days, the replay selects and fits the model again using only history through two days earlier inside the current 56-day window. It skips days without enough history and compares mean absolute error against the rounded seven-service-day average on the same dates. These are reconstructed estimates, not archived predictions.
 - Recent overproduction suggests holding back part of a batch for later preparation. The suggested holdback is one seventh of the past week's excess, rounded up and capped at a quarter of forecast portions, rounded down. This rule does not change predicted sales.
 - Recipe quantities are summed across forecasted dishes and compared with current inventory. Example recipes, unknown counts, pending orders, stockouts, promotions and staffing can affect the plan. Review quantities before buying ingredients. No order, waste entry or stock movement is created automatically.
 

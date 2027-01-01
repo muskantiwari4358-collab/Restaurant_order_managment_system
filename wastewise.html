@@ -21,6 +21,11 @@ footer{display:flex;align-items:center;margin-top:26px;padding:16px 0 26px;borde
 .stockrow button{padding:9px 11px}.stockSide .row{flex-wrap:wrap}.stockSide .rank{margin-top:10px}
 @media(max-width:520px){.stockrow{grid-template-columns:1fr 1fr;gap:8px}.stockrow button{grid-column:span 2}.stockrow div:nth-child(2){text-align:right}}
 .planSwitch{flex-wrap:wrap;background:#eaf1e6;border-radius:14px;padding:12px 18px}
+.replay{margin-top:10px;font-size:14px}
+.replay summary{cursor:pointer;color:var(--green,#154f40);font-weight:650}
+.replay table{width:100%;margin:10px 0;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.replay th,.replay td{padding:6px 2px;border-bottom:1px solid var(--line);text-align:right}
+.replay tr>:first-child{text-align:left}
 .forecastRow{padding:16px 0;border-bottom:1px solid var(--line)}
 .forecastRow .line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:7px}
 .forecastRow:last-child{border:0}.servings{text-align:right;min-width:74px}
@@ -262,6 +267,15 @@ function prepPlan(){
  const goods=Object.fromEntries(data.inventory.items.map(i=>[i.id,i]));
  const ready=plan.rows.filter(x=>x.portions!==null);
  const total=ready.reduce((n,x)=>n+x.portions,0);
+ function accuracy(test){
+   if(!test)return '<p class="sub">Past forecast checks need more eligible sales history.</p>';
+   const rows=test.days.map(d=>'<tr><th scope="row">'+d.date.slice(5)+'</th><td>'+
+     (d.method==='ridge'?'Weekday':'Average')+'</td><td>'+d.predicted+'</td><td>'+d.actual+'</td></tr>').join('');
+   return '<details class="replay"><summary>Past forecasts · '+test.days.length+' day'+(test.days.length===1?'':'s')+'</summary>'+
+     '<p class="sub">Average miss in portions per day</p><b>Planner '+test.mae.toFixed(2)+' · Simple average '+test.baselineMae.toFixed(2)+'</b>'+
+     '<table><thead><tr><th>MM-DD</th><th>Model</th><th>Plan</th><th>Sold</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+     '<small>Each plan was recreated using only data available two days before the sale. Lower average error is better.</small></details>';
+ }
  const dishes=plan.rows.map(r=>{
    if(r.portions===null)return '<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">Sold on '+r.soldDays+' days. At least three are needed.</p></div>';
    const high=Math.max(1,...r.recent.map(p=>p.qty));
@@ -271,7 +285,7 @@ function prepPlan(){
      (r.method==='ridge'?'Weekday regression':'7-day average')+'</small></div>'+
      '<div class="miniTrend" role="img" aria-label="Last seven service days, oldest first: '+history+'">'+bars+'</div>'+
      '<div class="servings"><strong>'+r.portions+'</strong><small>portions</small></div></div>'+
-     '<small>Average error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small></div>';
+     '<small>Model selection error · Weekday '+r.scores.ridge.toFixed(2)+' / Average '+r.scores.baseline.toFixed(2)+' portions</small>'+accuracy(r.backtest)+'</div>';
  }).join('');
  const advice=plan.rows.filter(r=>r.over>0).map(r=>'<div class="forecastRow"><b>'+names[r.id]+'</b><p class="sub">'+r.over+
    ' extra portions logged in the past week. '+(r.hold?'Start with '+(r.portions-r.hold)+' and make the remaining '+r.hold+' as orders arrive.':'Review batch sizes before prepping more.')+'</p></div>').join('');

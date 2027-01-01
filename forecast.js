@@ -27,6 +27,29 @@ function evaluate(series){
   return {ridge:mean(errors.map(e=>e.ridge)),baseline:mean(errors.map(e=>e.baseline))};
 }
 
+function chooseMethod(scores){
+  return scores.ridge<scores.baseline?'ridge':'baseline';
+}
+
+// Replay the full selection procedure at each historical cutoff. The actual
+// sale is used for scoring only, never for choosing that day's method.
+function backtest(series){
+  const days=[];
+  for(const obs of series.slice(-7)){
+    const train=series.filter(x=>x.day<obs.day-1);
+    if(train.length<MIN_DAYS || obs.day-1-train.at(-1).day>7 ||
+       train.filter(x=>x.qty>0).length<3)continue;
+    const fit=predict(train,obs.day);
+    if(fit.matches<2)continue;
+    const method=chooseMethod(evaluate(train));
+    days.push({date:iso(obs.day),actual:obs.qty,method,
+      predicted:Math.round(fit[method]),average:Math.round(fit.baseline)});
+  }
+  if(!days.length)return null;
+  const error=key=>mean(days.map(d=>Math.abs(d[key]-d.actual)));
+  return {days,mae:error('predicted'),baselineMae:error('average')};
+}
+
 function forecast(snapshot,now=Date.now()){
   const today=dateIndex(now), target=today+1;
   const days=new Map(),known=new Set(snapshot.menu.map(m=>m.id));
@@ -64,12 +87,12 @@ function forecast(snapshot,now=Date.now()){
       continue;
     }
     const scores=evaluate(series);
-    const method=scores.ridge<scores.baseline?'ridge':'baseline';
+    const method=chooseMethod(scores);
     const fit=predict(series,target);
     const portions=Math.round(fit[method]);
     // Overproduction is a batching cue, not evidence of lower demand.
     const hold=over?Math.min(Math.floor(portions/4),Math.ceil(over/7)):0;
-    result.rows.push({id:dish.id,portions,over,hold,method,scores,soldDays,
+    result.rows.push({id:dish.id,portions,over,hold,method,scores,soldDays,backtest:backtest(series),
       recent:series.slice(-7).map(x=>({date:iso(x.day),qty:x.qty}))});
     for(const [id,units] of Object.entries(recipes[dish.id]||{})){
       requirements.set(id,(requirements.get(id)||0)+units*portions);
